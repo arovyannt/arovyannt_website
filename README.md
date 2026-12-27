@@ -40,6 +40,19 @@ npm run build
 npm run test:e2e    # Runs Playwright + axe against production builds of both apps
 ```
 
+## Preview Deployment (Vercel)
+
+Keep deployments reproducible and hosting-independent (no `vercel.json` required):
+
+- **Framework Preset:** `Next.js`
+- **Root Directory:** `apps/web` (or `apps/admin` for the admin project)
+- **Include source files outside the Root Directory:** Enabled
+- **Install Command:** Default (`npm install` from root directory — now resolves `@tailwindcss/postcss`, `tailwindcss`, `typescript`, and `@types/*` declared in each app's `devDependencies`), **or** explicitly `npm ci` from the repository root
+- **Build Command:** Default (`next build`)
+- **Output Directory:** Default (`.next`)
+- **Environment:** Do **not** set `NODE_ENV=production` during install, as npm omits `devDependencies` required for CSS/TypeScript compilation during `next build`
+- **Node.js Version:** `22.x` or `24.x` (matches `engines.node >= 22.12.0`)
+
 ## Documentation Index
 
 - [Master Handoff v1.2](docs/spec/AROVYANNT_Antigravity_Master_Handoff_v1.2.md)
