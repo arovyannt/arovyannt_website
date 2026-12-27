@@ -33,9 +33,15 @@ export const radii = {
 
 export const brandMetadata = {
   name: 'AROVYANNT',
+  legalName: 'AROVYANNT Pvt. Ltd.',
   domain: 'https://arovyannt.in',
   tagline: 'Innovating Today. Enriching Tomorrow.',
   philosophy: 'Limitless by Nature',
+  phoneDisplay: '+91 70489 63946',
+  phoneHref: 'tel:+917048963946',
+  email: 'contact@arovyannt.in',
+  emailHref: 'mailto:contact@arovyannt.in',
+  proposedOfficeAddress: 'Grandthum, Tech Zone IV, Greater Noida, Uttar Pradesh 201318',
 } as const;
 
 export const typography = {

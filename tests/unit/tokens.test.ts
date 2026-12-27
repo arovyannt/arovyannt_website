@@ -17,6 +17,7 @@ function contrastRatio(a: string, b: string): number {
 describe('@arovyannt/ui tokens & locked brand constants', () => {
   it('preserves locked brand identity and typography', () => {
     expect(brandMetadata.name).toBe('AROVYANNT');
+    expect(brandMetadata.legalName).toBe('AROVYANNT Pvt. Ltd.');
     expect(brandMetadata.domain).toBe('https://arovyannt.in');
     expect(brandMetadata.tagline).toBe('Innovating Today. Enriching Tomorrow.');
     expect(brandMetadata.philosophy).toBe('Limitless by Nature');
@@ -47,5 +48,8 @@ describe('@arovyannt/ui tokens & locked brand constants', () => {
     expect(contrastRatio(brandColors.gold, brandColors.pine)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(brandColors.mint, brandColors.pine)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(brandColors.alabaster, brandColors.pine)).toBeGreaterThanOrEqual(4.5);
+    // Decision Q2: Sage on Hero BG (#F6F7EF) & Secondary on Hero BG pass WCAG 2.2 AA
+    expect(contrastRatio(brandColors.sage, '#F6F7EF')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(brandColors.textSecondary, '#F6F7EF')).toBeGreaterThanOrEqual(4.5);
   });
 });

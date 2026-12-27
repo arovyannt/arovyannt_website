@@ -18,6 +18,7 @@
     "build": "npm run build --workspace=@arovyannt/web && npm run build --workspace=@arovyannt/admin",
     "build:web": "npm run build --workspace=@arovyannt/web",
     "build:admin": "npm run build --workspace=@arovyannt/admin",
+    "build:e2e": "NEXT_DIST_DIR=.next-e2e npm run build --workspace=@arovyannt/web && NEXT_DIST_DIR=.next-e2e npm run build --workspace=@arovyannt/admin",
     "start:web": "npm run start --workspace=@arovyannt/web",
     "start:admin": "npm run start --workspace=@arovyannt/admin",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck --workspace=@arovyannt/web && npm run typecheck --workspace=@arovyannt/admin",

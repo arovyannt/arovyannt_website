@@ -1,19 +1,42 @@
 import type { Metadata } from 'next';
-import { Manrope, Philosopher } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { brandMetadata } from '@arovyannt/ui';
 import './globals.css';
 
-const philosopher = Philosopher({
-  subsets: ['latin'],
-  weight: ['400', '700'],
+// Genuine supplied Google Fonts TTFs (SIL OFL 1.1) — zero external font requests.
+const philosopher = localFont({
+  src: [
+    {
+      path: '../../../../packages/ui/fonts/philosopher/Philosopher-Regular.ttf',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: '../../../../packages/ui/fonts/philosopher/Philosopher-Italic.ttf',
+      weight: '400',
+      style: 'italic',
+    },
+    {
+      path: '../../../../packages/ui/fonts/philosopher/Philosopher-Bold.ttf',
+      weight: '700',
+      style: 'normal',
+    },
+    {
+      path: '../../../../packages/ui/fonts/philosopher/Philosopher-BoldItalic.ttf',
+      weight: '700',
+      style: 'italic',
+    },
+  ],
   variable: '--font-philosopher',
   display: 'swap',
 });
 
-const manrope = Manrope({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+// Variable font axis verified: wght 200..800. No italic variant exists or is declared.
+const manrope = localFont({
+  src: '../../../../packages/ui/fonts/manrope/Manrope-VariableFont_wght.ttf',
+  weight: '200 800',
+  style: 'normal',
   variable: '--font-manrope',
   display: 'swap',
 });
@@ -24,7 +47,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? brandMetadata.domain),
   title: `${brandMetadata.name} — ${brandMetadata.tagline}`,
   description:
-    'AROVYANNT is an engineering-first technology and software engineering company. Limitless by Nature.',
+    'AROVYANNT Pvt. Ltd. is an engineering-first technology and software engineering company. Limitless by Nature.',
   robots: isProduction ? { index: true, follow: true } : { index: false, follow: false },
 };
 

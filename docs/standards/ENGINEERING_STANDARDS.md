@@ -10,7 +10,7 @@
 ## UI, Design System & Accessibility
 
 - Target **WCAG 2.2 AA** for both public and admin apps.
-- Public headings use **Philosopher**; all body/UI and the entire admin app use **Manrope**.
+- Public headings use **Philosopher**; all body/UI and the entire admin app use **Manrope** (local TTFs via `next/font/local` under `packages/ui/fonts/`, `font-synthesis: none`, zero external font requests).
 - **Never** use default browser `alert()`, `confirm()`, or `prompt()` (`no-alert: "error"`). Use `@arovyannt/ui` `ConfirmDialog` (native `<dialog>` with `showModal()`, `overscroll-behavior: contain`, safe `Cancel` focus for destructive actions, `returnValue` reset on close, and pointer fallback for Safari light-dismiss).
 - Do not add unapproved colour derivatives without owner approval (see Decision E5).
 - Always respect `prefers-reduced-motion: reduce`.
@@ -26,5 +26,19 @@
 ## Git & Testing Discipline
 
 - Work incrementally on `website-setup-hero-section`; do not create a branch per section.
+- Production E2E builds use isolated `NEXT_DIST_DIR=.next-e2e` (`npm run build:e2e`) and dedicated Playwright ports (`3100`/`3101`) so active `next dev` servers on `.next/dev` (`3000`/`3001`) are never disrupted. Never run `rm -rf apps/*/.next` while an owner-managed dev server is running.
 - Every increment runs `npm run verify` + `npm run test:e2e` as relevant before requesting owner review.
 - Commit and push only when explicitly authorized by Shashank Gupta.
+
+## Permanent Milestone Completion Protocol
+
+Every code-generating milestone concludes with:
+
+1. Concise implementation summary.
+2. Acceptance criteria verification.
+3. Actual test results, including failures and untested scenarios.
+4. Guardrail compliance and deviations.
+5. Outstanding blockers and decisions.
+6. Exact commands to run and test locally.
+7. Suggested conventional commit message.
+8. Exact Git staging, commit and push commands.

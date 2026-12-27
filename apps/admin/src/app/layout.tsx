@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
-import { Manrope } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { brandMetadata } from '@arovyannt/ui';
 import './globals.css';
 
 // Admin application uses Manrope exclusively (Master Handoff v1.2).
-const manrope = Manrope({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+// Genuine supplied Google Fonts variable TTF (SIL OFL 1.1) — zero external font requests.
+const manrope = localFont({
+  src: '../../../../packages/ui/fonts/manrope/Manrope-VariableFont_wght.ttf',
+  weight: '200 800',
+  style: 'normal',
   variable: '--font-manrope',
   display: 'swap',
 });

@@ -1,0 +1,622 @@
+/*
+ * Master Hero V4 (desktop/tablet) + Phone Hero V9 scoped stylesheet.
+ * Preserves approved hero-specific colour overrides (Decision E4):
+ *   #F6F7EF (bg), #C9A649 (dark-bg gold phrases), #88E788 (dark-bg mint phrases), #3B7A57 (tiles).
+ * Contrast fixes using existing approved brand colours only (Decision Q2):
+ *   Phone "Engineering trust." => #4E7A5B Sage (4.57:1 static on #F6F7EF + halo).
+ *   Visible desktop interaction hint removed in final M03 acceptance (natural discovery).
+ * Typography (Decision E1): Philosopher replaces Spectral on all reveal phrases.
+ */
+
+.heroRoot {
+  position: relative;
+  width: 100%;
+  background: #f6f7ef;
+  color: #0b2e1e;
+}
+
+/* =========================================================
+   DESKTOP & TABLET HERO V4 (non-phone)
+   ========================================================= */
+.desktopHero {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: min(70svh, 787.5px);
+  min-height: 420px;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: pan-y;
+  container-type: size;
+  background: #f6f7ef;
+}
+
+.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.rest {
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  background: #f6f7ef;
+  color: #0b2e1e;
+}
+
+.livingContours {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lockup {
+  position: relative;
+  z-index: 1;
+  width: min(68vw, 680px, 110cqh);
+  text-align: center;
+  transform: translate(var(--hero-px, 0px), var(--hero-py, 0px));
+}
+
+.symbol {
+  display: block;
+  width: min(23vw, 200px, 27cqh);
+  height: auto;
+  margin: 0 auto 3cqh;
+  animation: emblemEntrance 850ms cubic-bezier(0.2, 0.7, 0.25, 1) 80ms both;
+}
+
+.word {
+  display: block;
+  width: 100%;
+  height: auto;
+  animation: wordEntrance 850ms cubic-bezier(0.2, 0.7, 0.25, 1) 420ms both;
+}
+
+.tag {
+  margin: 3cqh 0;
+  font-family: var(--font-manrope), 'Manrope', Arial, sans-serif;
+  font-size: clamp(12px, 1.65vw, 23px);
+  letter-spacing: 0.08em;
+  color: #0b2e1e;
+  animation: taglineEntrance 750ms cubic-bezier(0.2, 0.7, 0.25, 1) 1050ms both;
+}
+
+/* Prevents entrance keyframes from replaying on container resize or full-page capture. */
+.introDone .symbol,
+.introDone .word,
+.introDone .tag {
+  animation: none;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.reveal {
+  z-index: 2;
+  background: #0b2e1e;
+  color: #f6f5f0;
+  pointer-events: none;
+}
+
+/* Permanent Variant C background pattern: staggered 164×48px brick spacing,
+   opacity 0.42, soft radial fade clearing the central trio & glowing emblem. */
+.tilesRefined {
+  position: absolute;
+  inset: -30px;
+  z-index: 0;
+  opacity: 0.42;
+  overflow: hidden;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='164' height='96' viewBox='0 0 164 96'%3E%3Ctext x='82' y='28' text-anchor='middle' font-family='Arial, sans-serif' font-size='10.5' letter-spacing='1.4' fill='%233B7A57'%3EAROVYANNT%3C/text%3E%3Ctext x='0' y='76' text-anchor='middle' font-family='Arial, sans-serif' font-size='10.5' letter-spacing='1.4' fill='%233B7A57'%3EAROVYANNT%3C/text%3E%3Ctext x='164' y='76' text-anchor='middle' font-family='Arial, sans-serif' font-size='10.5' letter-spacing='1.4' fill='%233B7A57'%3EAROVYANNT%3C/text%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 164px 96px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 38% 44% at 50% 50%,
+    transparent 0%,
+    rgba(0, 0, 0, 0.25) 58%,
+    black 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 38% 44% at 50% 50%,
+    transparent 0%,
+    rgba(0, 0, 0, 0.25) 58%,
+    black 100%
+  );
+}
+
+/* Variant C optional ambient glow — pure CSS opacity/transform, zero extra canvas or JS loop.
+   Approved brand colours only: Mint (#8FE388) + Gold (#C9A961). Slow 14s breathing cycle. */
+.ambientGlow {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  z-index: 0;
+  width: min(74vw, 900px);
+  height: min(68cqh, 520px);
+  pointer-events: none;
+  border-radius: 9999px;
+  background:
+    radial-gradient(ellipse at 50% 62%, rgba(143, 227, 136, 0.16) 0%, transparent 55%),
+    radial-gradient(ellipse at 54% 48%, rgba(201, 169, 97, 0.1) 0%, transparent 62%);
+  opacity: 0.7;
+  transform: translate(-50%, -50%) scale(0.96);
+  animation: ambientBreath 14s ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+
+.ambientGlowRunning {
+  animation-play-state: running;
+}
+
+@keyframes ambientBreath {
+  from {
+    opacity: 0.55;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+
+.trio {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  width: 57.5%;
+  max-height: 64%;
+  height: auto;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+}
+
+.phrase {
+  position: absolute;
+  z-index: 2;
+  width: max-content;
+  white-space: nowrap;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-philosopher), 'Philosopher', Georgia, serif;
+  line-height: 1.1;
+}
+
+.phraseLight {
+  color: #f6f5f0;
+}
+
+.phraseGold {
+  color: #c9a649;
+}
+
+.phraseMint {
+  color: #88e788;
+}
+
+.p1,
+.p6 {
+  font-size: clamp(14px, min(3.4cqw, 7cqh), 64px);
+}
+
+.p2,
+.p4,
+.p5 {
+  font-size: clamp(12px, min(2.8cqw, 5.8cqh), 52px);
+}
+
+.p3,
+.p7 {
+  font-size: clamp(11px, min(2.3cqw, 4.8cqh), 44px);
+}
+
+.p1 {
+  left: 48%;
+  top: 12%;
+}
+
+.p2 {
+  left: 15%;
+  top: 29%;
+}
+
+.p3 {
+  left: 84%;
+  top: 28%;
+}
+
+.p4 {
+  left: 12%;
+  top: 57%;
+}
+
+.p5 {
+  left: 86%;
+  top: 53%;
+}
+
+.p6 {
+  left: 29%;
+  top: 85%;
+}
+
+.p7 {
+  left: 72%;
+  top: 85%;
+}
+
+@keyframes emblemEntrance {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  65% {
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgba(136, 231, 136, 0.27));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: none;
+  }
+}
+
+@keyframes wordEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes taglineEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+    letter-spacing: 0.12em;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.08em;
+  }
+}
+
+/* Tablet V6 composition preserved verbatim */
+@media (min-width: 600px) and (max-width: 1024px) and (orientation: portrait),
+  (min-width: 768px) and (max-width: 1366px) and (pointer: coarse) {
+  .trio {
+    width: 73%;
+    max-height: 70%;
+    top: 50%;
+  }
+
+  .p1,
+  .p6 {
+    font-size: clamp(14px, min(3.95cqw, 7cqh), 64px);
+  }
+
+  .p2,
+  .p4,
+  .p5 {
+    font-size: clamp(12px, min(3.25cqw, 5.8cqh), 52px);
+  }
+
+  .p3,
+  .p7 {
+    font-size: clamp(11px, min(2.7cqw, 4.8cqh), 44px);
+  }
+
+  .p1 {
+    top: 13%;
+    left: 50%;
+  }
+
+  .p2 {
+    top: 29%;
+    left: 17%;
+  }
+
+  .p3 {
+    top: 28%;
+    left: 82%;
+  }
+
+  .p4 {
+    top: 57%;
+    left: 13%;
+  }
+
+  .p5 {
+    top: 54%;
+    left: 87%;
+  }
+
+  .p6 {
+    top: 80%;
+    left: 28%;
+  }
+
+  .p7 {
+    top: 80%;
+    left: 73%;
+  }
+}
+
+/* =========================================================
+   PHONE HERO V9 — LIVING CONTOURS (hidden on desktop/tablet)
+   ========================================================= */
+.phoneHero {
+  position: relative;
+  display: none;
+  place-items: center;
+  min-height: 59.5svh;
+  padding: clamp(24px, 4.5svh, 44px) 16px;
+  overflow: hidden;
+  isolation: isolate;
+  text-align: center;
+  background: #f6f7ef;
+  color: #0b2e1e;
+}
+
+.phoneWavefield {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.phoneContent {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 480px;
+}
+
+.phoneLogo {
+  display: block;
+  width: clamp(68px, 20vw, 100px);
+  height: auto;
+  margin: 0 auto 12px;
+  animation: logoSettle 850ms both;
+}
+
+.phoneHalo {
+  position: relative;
+  isolation: isolate;
+  text-shadow:
+    0 0 5px #f6f7ef,
+    0 0 2px #f6f7ef;
+}
+
+.phoneHalo::before {
+  content: '';
+  position: absolute;
+  inset: -7px -10px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse, #f6f7eff5 30%, #f6f7efb0 62%, transparent 100%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: radial-gradient(ellipse, black 55%, transparent 95%);
+  mask-image: radial-gradient(ellipse, black 55%, transparent 95%);
+}
+
+.phoneName {
+  margin: 0;
+  font-family: var(--font-philosopher), 'Philosopher', Georgia, serif;
+  font-size: clamp(26px, 8vw, 39px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: 0.035em;
+  color: #0b2e1e;
+}
+
+.phoneNameLetters .blurLetter {
+  animation-duration: 750ms;
+}
+
+.phoneTag {
+  margin: 9px 0 0;
+  font-family: var(--font-manrope), 'Manrope', Arial, sans-serif;
+  font-size: clamp(11px, 3.2vw, 15px);
+  color: #0b2e1e;
+  animation: phoneEnter 700ms 650ms both;
+}
+
+.phoneDivider {
+  width: 2ch;
+  height: 2px;
+  margin: 19px auto;
+  border-radius: 2px;
+  background: #c9a961;
+  animation: phoneEnter 450ms 1000ms both;
+}
+
+.phoneStatement {
+  margin: 0;
+  font-family: var(--font-philosopher), 'Philosopher', Georgia, serif;
+  font-size: clamp(23px, 6.5vw, 32px);
+  font-weight: 700;
+  line-height: 1.27;
+  letter-spacing: -0.025em;
+}
+
+/* Approved Sage (#4E7A5B, 4.57:1 on #F6F7EF) — existing brand palette only (Q2). */
+.phoneAccentSage {
+  color: #4e7a5b;
+}
+
+.phoneAccentPine {
+  color: #0b2e1e;
+}
+
+.phoneSupport {
+  margin: 12px 0 0;
+  font-family: var(--font-manrope), 'Manrope', Arial, sans-serif;
+  font-size: clamp(12px, 3.5vw, 16px);
+  color: #0b2e1e;
+  animation: phoneEnter 650ms 1900ms both;
+}
+
+.phoneCta {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 29px;
+  padding: 13px 23px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: #0b2e1e;
+  color: #f6f7ef;
+  text-decoration: none;
+  font-family: var(--font-manrope), 'Manrope', Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(11, 46, 30, 0.09);
+  animation: phoneEnter 700ms 2250ms both;
+}
+
+.phoneCta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 25%,
+    rgba(201, 169, 97, 0.33) 48%,
+    transparent 70%
+  );
+  transform: translateX(-110%);
+  animation: phoneShine 5s 4s infinite;
+}
+
+.phoneCta:focus-visible {
+  outline: 3px solid #4e7a5b;
+  outline-offset: 4px;
+}
+
+.blurWord {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.blurLetter {
+  display: inline-block;
+  animation: blurIn 500ms cubic-bezier(0.2, 0.65, 0.3, 1) both;
+  animation-delay: calc(var(--start, 0ms) + var(--i, 0) * 12ms);
+}
+
+@keyframes blurIn {
+  from {
+    opacity: 0;
+    filter: blur(9px);
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes logoSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes phoneEnter {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes phoneShine {
+  0%,
+  65% {
+    transform: translateX(-110%);
+  }
+  90%,
+  100% {
+    transform: translateX(110%);
+  }
+}
+
+/* Exact media query from Hero V4 outer shell */
+@media (max-width: 599px), (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
+  .desktopHero {
+    display: none;
+  }
+
+  .phoneHero {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lockup {
+    transform: none;
+  }
+
+  .phoneCta::after {
+    content: none !important;
+    animation: none !important;
+  }
+
+  .ambientGlow {
+    display: none !important;
+    animation: none !important;
+  }
+
+  .symbol,
+  .word,
+  .tag,
+  .phoneLogo,
+  .phoneTag,
+  .phoneDivider,
+  .phoneSupport,
+  .phoneCta,
+  .blurLetter {
+    animation: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

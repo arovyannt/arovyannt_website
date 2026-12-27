@@ -46,6 +46,12 @@
   --font-heading: var(--font-philosopher), 'Philosopher', Georgia, serif;
 }
 
+/* Prevent browser-synthesized bold or faux italic (especially for Manrope which has no italic). */
+html {
+  font-synthesis: none;
+  scroll-behavior: smooth;
+}
+
 /* Native modal scroll containment (progressive enhancement; avoids body scroll locking). */
 dialog.ar-dialog:modal {
   overscroll-behavior: contain;
