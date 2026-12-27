@@ -1,0 +1,60 @@
+# AROVYANNT — Workspace Rules (Always-On Project Guardrails)
+
+These rules apply across the entire `arovyannt_website` repository. Always read
+`docs/spec/AROVYANNT_Antigravity_Master_Handoff_v1.2.md`, `docs/decisions/`, and
+`docs/traceability/PROGRESS.md` at the start of every new milestone or conversation.
+
+## 1. Brand, Copy & Typography (Locked)
+
+- Company name: **AROVYANNT** (double **N**); legal name provided by owner: **AROVYANNT Pvt. Ltd.** Official domain: `https://arovyannt.in/`.
+- Tagline: _"Innovating Today. Enriching Tomorrow."_
+- Philosophy: _"Limitless by Nature"_ — represents intrinsic human capability, willpower, adaptability, and potential. **Never** introduce environmental, eco, or sustainability positioning.
+- Positioning: Premium engineering-first IT services company (AI/automation are enabling capabilities, not the entire identity). Exclude the parent brand's wellness arm (_Arsrija Anandam_).
+- Typography (locked — local TTFs via `next/font/local`, zero external font calls):
+  - Public website headings (`H1–H6`): **Philosopher** (`packages/ui/fonts/philosopher/`, 4 genuine static TTFs: 400/700 normal & italic).
+  - Public body, navigation, buttons, forms, labels, captions: **Manrope** (`packages/ui/fonts/manrope/Manrope-VariableFont_wght.ttf`, axis `200–800`, normal only — **no** synthetic italic).
+  - Admin application (all UI & headings): **Manrope** exclusively.
+  - Logo / wordmark: Supplied original artwork only (including prominent footer branding via `Arovyannt_NameOnly_transparent.png` or its optimized derivative); never recreate the wordmark in Philosopher, Manrope, SVG text, or any other typeface; never redraw the custom V–Y connection or independently recolour the artwork.
+- Colour palette (locked, **existing brand colours only — NO unapproved colour derivatives**):
+  - Pine `#0B2E1E`, Pine Hover `#14452F`, Sage `#4E7A5B`, Mint `#8FE388`, Gold `#C9A961`, Alabaster `#F6F5F0`, Tint `#ECEAE2`, White `#FFFFFF`, Secondary Text `#3D5247`, Muted Text `#6B7D73`, Subtle Border `rgba(11, 46, 30, 0.12)`, Gold Border `rgba(201, 169, 97, 0.45)`.
+  - Preserve Master Hero V4-specific colour overrides (`#F6F7EF`, `#C9A649`, `#88E788`, `#3B7A57`) strictly scoped to Hero V4 (Decision E4).
+  - Use WCAG 2.2 AA-compliant combinations of the approved palette (do not place `#C9A961` text on light surfaces or `#6B7D73` for normal text).
+- No fabricated client logos, testimonials, metrics, or credentials. Do not present personal director experience as company client history.
+
+## 2. UI, Accessibility & Hero Standards
+
+- Target **WCAG 2.2 AA** for both public (`apps/web`) and admin (`apps/admin`) applications.
+- **Never** use browser-native `alert()`, `confirm()`, or `prompt()` dialogs (enforced by ESLint `no-alert: "error"`). Use branded, accessible components from `@arovyannt/ui` (native `<dialog>` modal pattern).
+- Respect `prefers-reduced-motion: reduce`, keyboard navigation, and screen-reader semantics.
+- Master Hero V4 is frozen: recreated as React/TypeScript components in Milestone 03 — **never** embed via `iframe` or standalone HTML. `Spectral` replaced with `Philosopher` (Decision E1). Do not modify the original prototype HTML or supplied brand artwork.
+- Temporary `Reveal all` dev-only control and A/B/C variant selectors were permanently removed in Milestone 03 (must never be reintroduced in dev or production builds).
+- Temporary testing controls, debugging utilities, demonstration buttons, variant selectors, and evidence-capture mechanisms must never remain in production-facing UI.
+- Any additional user-facing control or visual element requires explicit owner approval before implementation.
+- Where accessibility requirements conflict with approved visual design, report the conflict and obtain owner approval before modifying the UI.
+- Preserve essential accessibility safeguards and document any explicitly approved exceptions (do not claim full WCAG 2.2 AA compliance while an exception remains unresolved).
+
+## 3. Architecture, Security & Governance
+
+- Single monorepo (`npm` workspaces) with two independently deployable Next.js + strict TypeScript apps (`apps/web`, `apps/admin`) and shared packages (`packages/*`).
+- Maintain hosting independence (no lock-in to Vercel-only runtime features).
+- Use isolated `NEXT_DIST_DIR=.next-e2e` builds and dedicated Playwright ports (`3100`/`3101`) for E2E verification. Never run `rm -rf apps/*/.next` while an owner-managed `next dev` server is running.
+- Never commit secrets, tokens, keys, or `.env*` files (except `.env.example`). Run `npm run check:secrets` before milestones close.
+- Use structured logging with automatic PII/secret redaction (`@arovyannt/utils`). Never send sensitive customer data to Telegram.
+- Enforce authorization, allowlist, TOTP, inactivity timeout, quorum rules, and immutable audit logging on the **server** (never client-only).
+- Configurable governance toggles (M04+) require branded confirmation with a typed phrase (e.g. `I CONFIRM`), re-authentication, and audit logging; they must never bypass core auth/authz/audit integrity.
+- During initial delivery (Phase 1), **Shashank Gupta** is the sole development approval authority. Build and test director governance strictly with test accounts and test data; do not involve actual directors or activate live approval cycles without explicit owner consent.
+
+## 4. Git & Permanent Milestone Completion Protocol
+
+- Active development branch: `website-setup-hero-section`. Do **not** create a branch per section.
+- Do **not** silently change scope or implement future/deferred (`F`/`N`) requirements without owner approval.
+- Every code-generating milestone must conclude with:
+  1. Concise implementation summary.
+  2. Acceptance criteria verification.
+  3. Actual test results, including failures and untested scenarios.
+  4. Guardrail compliance and deviations.
+  5. Outstanding blockers and decisions.
+  6. Exact commands to run and test locally.
+  7. Suggested conventional commit message.
+  8. Exact Git staging, commit and push commands.
+- Maintain persistent docs and traceability regardless of report length. **STOP** and wait for Shashank Gupta's explicit approval before committing, pushing, merging, deploying, or advancing to the next milestone.

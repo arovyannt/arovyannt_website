@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+.pnp.*
+
+# Next.js builds
+.next/
+.next-*/
+out/
+dist/
+build/
+next-env.d.ts
+
+# Environment files & secrets (never commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Testing & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# Misc
+*.tsbuildinfo

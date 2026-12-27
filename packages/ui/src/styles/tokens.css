@@ -1,0 +1,75 @@
+@import 'tailwindcss';
+
+/*
+ * AROVYANNT locked design tokens (Master Handoff v1.2).
+ * No unapproved color derivatives added pending Decision E5 owner review.
+ */
+:root {
+  --ar-pine: #0b2e1e;
+  --ar-pine-hover: #14452f;
+  --ar-sage: #4e7a5b;
+  --ar-mint: #8fe388;
+  --ar-gold: #c9a961;
+  --ar-alabaster: #f6f5f0;
+  --ar-tint: #eceae2;
+  --ar-white: #ffffff;
+  --ar-text-secondary: #3d5247;
+  --ar-text-muted: #6b7d73;
+  --ar-border-subtle: rgba(11, 46, 30, 0.12);
+  --ar-border-gold: rgba(201, 169, 97, 0.45);
+  --ar-radius-sm: 8px;
+  --ar-radius-md: 16px;
+  --ar-radius-lg: 24px;
+  --ar-radius-pill: 9999px;
+}
+
+@theme inline {
+  --color-pine: var(--ar-pine);
+  --color-pine-hover: var(--ar-pine-hover);
+  --color-sage: var(--ar-sage);
+  --color-mint: var(--ar-mint);
+  --color-gold: var(--ar-gold);
+  --color-alabaster: var(--ar-alabaster);
+  --color-tint: var(--ar-tint);
+  --color-surface-white: var(--ar-white);
+  --color-text-secondary: var(--ar-text-secondary);
+  --color-text-muted: var(--ar-text-muted);
+  --color-border-subtle: var(--ar-border-subtle);
+  --color-border-gold: var(--ar-border-gold);
+
+  --radius-sm: var(--ar-radius-sm);
+  --radius-md: var(--ar-radius-md);
+  --radius-lg: var(--ar-radius-lg);
+  --radius-pill: var(--ar-radius-pill);
+
+  --font-sans: var(--font-manrope), 'Manrope', Arial, sans-serif;
+  --font-heading: var(--font-philosopher), 'Philosopher', Georgia, serif;
+}
+
+/* Prevent browser-synthesized bold or faux italic (especially for Manrope which has no italic). */
+html {
+  font-synthesis: none;
+  scroll-behavior: smooth;
+}
+
+/* Native modal scroll containment (progressive enhancement; avoids body scroll locking). */
+dialog.ar-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.ar-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(11, 46, 30, 0.68);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
