@@ -18,21 +18,136 @@ interface LivingContoursCanvasProps {
   protectSelector?: string;
   alwaysActive?: boolean;
   windowRect?: WindowRect | null;
+  maxActiveRipples?: number | null;
   className?: string;
   onStateChange?: (state: AnimState) => void;
 }
 
-// Balanced directional anchors (top, bottom, left, right & intermediate) used strictly
-// when a canvas is cropped by a narrow `windowRect` (footer wordmark). Keeps exact Hero
-// emitter count (6), ring count (8), scale, stroke, colour, speed, and easing unchanged.
-const WINDOW_DISTRIBUTED_ANCHORS: ReadonlyArray<readonly [number, number]> = [
-  [0.14, -0.35], // top-left (gold)
-  [0.82, -0.35], // top-right (pine)
-  [-0.06, 0.5], // left (gold)
-  [1.06, 0.5], // right (gold)
-  [0.36, 1.35], // bottom-left (pine)
-  [0.64, 1.35], // bottom-right (gold)
-];
+export type RippleZone = 'top' | 'bottom' | 'left' | 'right' | 'inside';
+
+export interface ScheduledRipple {
+  id: number;
+  zone: RippleZone;
+  originX: number; // normalized relative to windowRect (0..1, slightly outside on edges)
+  originY: number; // normalized relative to windowRect (0..1, slightly outside on edges)
+  driftAngle: number; // randomised flow angle in radians
+  driftSpeed: number; // subtle drift magnitude multiplier
+  phaseOffset: number;
+  duration: number; // single-ring lifetime in seconds (matches Hero 13..17s range)
+  age: number;
+  isGold: boolean;
+}
+
+const RIPPLE_ZONES: readonly RippleZone[] = ['top', 'bottom', 'left', 'right', 'inside'];
+const RING_COUNT = 8;
+
+function randomBetween(rng: () => number, min: number, max: number): number {
+  return min + rng() * (max - min);
+}
+
+function pickZoneOrigin(zone: RippleZone, rng: () => number): { x: number; y: number } {
+  switch (zone) {
+    case 'top':
+      return { x: randomBetween(rng, 0.08, 0.92), y: randomBetween(rng, -0.65, -0.1) };
+    case 'bottom':
+      return { x: randomBetween(rng, 0.08, 0.92), y: randomBetween(rng, 1.1, 1.65) };
+    case 'left':
+      return { x: randomBetween(rng, -0.16, -0.02), y: randomBetween(rng, 0.05, 0.95) };
+    case 'right':
+      return { x: randomBetween(rng, 1.02, 1.16), y: randomBetween(rng, 0.05, 0.95) };
+    case 'inside':
+      return { x: randomBetween(rng, 0.12, 0.88), y: randomBetween(rng, 0.15, 0.85) };
+  }
+}
+
+export function getRippleTotalLifetime(ripple: Pick<ScheduledRipple, 'duration'>): number {
+  const ringSpacing = ripple.duration / RING_COUNT;
+  return ripple.duration + (RING_COUNT - 1) * ringSpacing;
+}
+
+export interface RippleScheduler {
+  readonly active: readonly ScheduledRipple[];
+  step: (dt: number) => void;
+}
+
+/**
+ * Discrete ripple lifecycle scheduler isolated to the footer wordmark (`maxActiveRipples`).
+ * - Strictly caps simultaneously active ripple systems at `maxActive`.
+ * - Allows natural 0-active and 1-active periods with randomised spawn intervals.
+ * - Defers new spawning while at capacity; removes ripples ONLY after all 8 rings fade to u >= 1.
+ * - Hero instances do not use this scheduler and remain completely unchanged.
+ */
+export function createRippleScheduler(
+  maxActive: number,
+  rng: () => number = Math.random,
+): RippleScheduler {
+  let nextId = 1;
+  let active: ScheduledRipple[] = [];
+  let spawnCountdown = randomBetween(rng, 0.4, 1.8);
+
+  const spawnOne = () => {
+    const occupied = new Set(active.map((r) => r.zone));
+    const candidates = RIPPLE_ZONES.filter((z) => !occupied.has(z));
+    const pool = candidates.length > 0 ? candidates : RIPPLE_ZONES;
+    const zone = pool[Math.floor(rng() * pool.length)] ?? 'inside';
+    const origin = pickZoneOrigin(zone, rng);
+    const duration = randomBetween(rng, 13, 17);
+
+    active.push({
+      id: nextId++,
+      zone,
+      originX: origin.x,
+      originY: origin.y,
+      driftAngle: rng() * Math.PI * 2,
+      driftSpeed: randomBetween(rng, 0.75, 1.25),
+      phaseOffset: rng() * Math.PI * 2,
+      duration,
+      age: 0,
+      isGold: rng() < 2 / 3,
+    });
+  };
+
+  const step = (dt: number) => {
+    if (dt <= 0) return;
+
+    const previousCount = active.length;
+    const remaining: ScheduledRipple[] = [];
+    for (const ripple of active) {
+      const nextAge = ripple.age + dt;
+      if (nextAge < getRippleTotalLifetime(ripple)) {
+        ripple.age = nextAge;
+        remaining.push(ripple);
+      }
+    }
+    active = remaining;
+
+    if (active.length < previousCount && active.length < maxActive) {
+      // Wait a fresh natural interval after completion instead of spawning immediately.
+      spawnCountdown =
+        active.length === 0 ? randomBetween(rng, 1.2, 4.5) : randomBetween(rng, 3.0, 10.5);
+    }
+
+    if (active.length >= maxActive) {
+      // Strictly defer generation while at capacity.
+      return;
+    }
+
+    spawnCountdown -= dt;
+    if (spawnCountdown <= 0) {
+      spawnOne();
+      if (active.length < maxActive) {
+        spawnCountdown = randomBetween(rng, 3.0, 11.0);
+      }
+    }
+  };
+
+  return {
+    get active() {
+      return active;
+    },
+    step,
+  };
+}
 
 interface Rect {
   x: number;
@@ -51,6 +166,7 @@ export function LivingContoursCanvas({
   protectSelector = '',
   alwaysActive = false,
   windowRect = null,
+  maxActiveRipples = null,
   className = '',
   onStateChange,
 }: LivingContoursCanvasProps) {
@@ -88,6 +204,10 @@ export function LivingContoursCanvas({
     let isVisible = true;
     let disposed = false;
     let rects: Rect[] = [];
+    const scheduler =
+      maxActiveRipples !== null && maxActiveRipples > 0
+        ? createRippleScheduler(maxActiveRipples)
+        : null;
 
     const isVariantActive = () =>
       alwaysActive || (variant === 'phone' ? phoneQuery.matches : !phoneQuery.matches);
@@ -135,59 +255,84 @@ export function LivingContoursCanvas({
       const strokeScale = variant === 'desktop' ? Math.sqrt(scale) : scale;
 
       const win = windowRectRef.current;
-      const maxRadius = (18 + 114) * scale;
 
-      for (let i = 0; i < CONTOUR_SITES.length; i++) {
-        const phase = elapsed * 0.16 + i * 1.93;
-        let cx: number;
-        let cy: number;
-
-        if (win) {
-          const anchor = WINDOW_DISTRIBUTED_ANCHORS[i];
-          if (!anchor) continue;
-          const [ax, ay] = anchor;
-          const fx = 0.08 + i * 0.013;
-          const fy = 0.065 + ((i * 3) % 5) * 0.014;
-          cx =
+      if (scheduler && win) {
+        canvas.dataset.activeRipples = String(scheduler.active.length);
+        for (const ripple of scheduler.active) {
+          const phase = ripple.age * 0.16 + ripple.phaseOffset;
+          const driftDist = ripple.age * 1.4 * ripple.driftSpeed * scale;
+          const cx =
             win.x +
-            win.w * ax +
-            Math.sin(elapsed * fx + i * 2.17) * win.w * 0.22 +
+            win.w * ripple.originX +
+            Math.cos(ripple.driftAngle) * driftDist +
             Math.sin(phase) * 12 * scale;
-          cy =
+          const cy =
             win.y +
-            win.h * ay +
-            Math.cos(elapsed * fy + i * 2.39) * (win.h * 0.85 + 0.12 * maxRadius) +
+            win.h * ripple.originY +
+            Math.sin(ripple.driftAngle) * driftDist +
             Math.cos(phase * 0.8) * 15 * scale;
-        } else {
+          const rgb = ripple.isGold ? '173,126,43' : '11,46,30';
+          const ringSpacing = ripple.duration / RING_COUNT;
+
+          for (let j = 0; j < RING_COUNT; j++) {
+            const u = (ripple.age - j * ringSpacing) / ripple.duration;
+            if (u <= 0 || u >= 1) continue;
+            const radius = (18 + u * 114) * scale;
+            const fade = Math.pow(Math.sin(Math.PI * u), 1.6);
+
+            ctx.beginPath();
+            for (let k = 0; k <= 100; k++) {
+              const angle = (k / 100) * Math.PI * 2;
+              const r =
+                radius *
+                (1 +
+                  0.17 * Math.sin(3 * angle + phase) +
+                  0.085 * Math.cos(2 * angle - phase * 0.7));
+              const px = cx + Math.cos(angle) * r;
+              const py = cy + Math.sin(angle) * r * 0.82;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = `rgba(${rgb},${fade * (ripple.isGold ? goldAlpha : pineAlpha)})`;
+            ctx.lineWidth = (ripple.isGold ? 0.85 : 0.7) * strokeScale;
+            ctx.stroke();
+          }
+        }
+      } else {
+        for (let i = 0; i < CONTOUR_SITES.length; i++) {
           const site = CONTOUR_SITES[i];
           if (!site) continue;
           const [sx, sy] = site;
-          cx = width * sx + Math.sin(phase) * 12 * scale;
-          cy = height * sy + Math.cos(phase * 0.8) * 15 * scale;
-        }
-        const isGold = i % 3 !== 1;
-        const rgb = isGold ? '173,126,43' : '11,46,30';
+          const phase = elapsed * 0.16 + i * 1.93;
+          const cx = width * sx + Math.sin(phase) * 12 * scale;
+          const cy = height * sy + Math.cos(phase * 0.8) * 15 * scale;
+          const isGold = i % 3 !== 1;
+          const rgb = isGold ? '173,126,43' : '11,46,30';
 
-        for (let j = 0; j < 8; j++) {
-          const u = (((elapsed / (13 + i * 0.8) + j / 8 + i * 0.19) % 1) + 1) % 1;
-          const radius = (18 + u * 114) * scale;
-          const fade = Math.pow(Math.sin(Math.PI * u), 1.6);
+          for (let j = 0; j < RING_COUNT; j++) {
+            const u = (((elapsed / (13 + i * 0.8) + j / RING_COUNT + i * 0.19) % 1) + 1) % 1;
+            const radius = (18 + u * 114) * scale;
+            const fade = Math.pow(Math.sin(Math.PI * u), 1.6);
 
-          ctx.beginPath();
-          for (let k = 0; k <= 100; k++) {
-            const angle = (k / 100) * Math.PI * 2;
-            const r =
-              radius *
-              (1 + 0.17 * Math.sin(3 * angle + phase) + 0.085 * Math.cos(2 * angle - phase * 0.7));
-            const px = cx + Math.cos(angle) * r;
-            const py = cy + Math.sin(angle) * r * 0.82;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
+            ctx.beginPath();
+            for (let k = 0; k <= 100; k++) {
+              const angle = (k / 100) * Math.PI * 2;
+              const r =
+                radius *
+                (1 +
+                  0.17 * Math.sin(3 * angle + phase) +
+                  0.085 * Math.cos(2 * angle - phase * 0.7));
+              const px = cx + Math.cos(angle) * r;
+              const py = cy + Math.sin(angle) * r * 0.82;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = `rgba(${rgb},${fade * (isGold ? goldAlpha : pineAlpha)})`;
+            ctx.lineWidth = (isGold ? 0.85 : 0.7) * strokeScale;
+            ctx.stroke();
           }
-          ctx.closePath();
-          ctx.strokeStyle = `rgba(${rgb},${fade * (isGold ? goldAlpha : pineAlpha)})`;
-          ctx.lineWidth = (isGold ? 0.85 : 0.7) * strokeScale;
-          ctx.stroke();
         }
       }
 
@@ -249,7 +394,9 @@ export function LivingContoursCanvas({
     const loop = (now: number) => {
       if (disposed) return;
       if (lastTs) {
-        elapsed += Math.min((now - lastTs) / 1000, 0.05);
+        const dt = Math.min((now - lastTs) / 1000, 0.05);
+        elapsed += dt;
+        scheduler?.step(dt);
       }
       lastTs = now;
       draw();
@@ -309,7 +456,7 @@ export function LivingContoursCanvas({
       motionQuery.removeEventListener('change', sync);
       phoneQuery.removeEventListener('change', sync);
     };
-  }, [variant, protectSelector, alwaysActive]);
+  }, [variant, protectSelector, alwaysActive, maxActiveRipples]);
 
   return (
     <canvas
