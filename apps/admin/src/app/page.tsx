@@ -1,39 +1,181 @@
-import { StatusBadge, SurfaceCard, brandMetadata } from '@arovyannt/ui';
-import { AdminDialogCheck } from '../components/admin-dialog-check';
+import { desc, eq, sql } from 'drizzle-orm';
+import { getOperatingMode } from '@arovyannt/auth';
+import {
+  approvalRequests,
+  auditEvents,
+  checkDatabaseReadiness,
+  emailAllowlist,
+  getAdminRuntimeEnv,
+  getDb,
+  invitations,
+  users,
+} from '@arovyannt/db';
+import { AdminShell } from '../components/admin-shell';
+import { OverviewView } from '../components/overview-view';
+import { requireAdminPage } from '../lib/server-guard';
 
-export default function AdminHomePage() {
+export const dynamic = 'force-dynamic';
+
+export default async function AdminHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ denied?: string }>;
+}) {
+  const session = await requireAdminPage('admin:overview:read');
+  const params = await searchParams;
+  const db = await getDb();
+  const runtime = getAdminRuntimeEnv();
+  const perms = new Set(session.permissions);
+
+  const canReadUsers = perms.has('access:users:read');
+  const canReadAllowlist = perms.has('access:allowlist:read');
+  const canReadInvitations = perms.has('access:invitations:read');
+  const canReadGovernance = perms.has('governance:requests:read');
+  const canReadAudit = perms.has('audit:events:read');
+  const canReadNotifications = perms.has('notifications:read');
+
+  const [
+    userBreakdown,
+    allowlistBreakdown,
+    pendingInvitesRow,
+    pendingApprovalsRow,
+    auditCountRow,
+    recentAudit,
+    operatingMode,
+    dbStatus,
+  ] = await Promise.all([
+    canReadUsers
+      ? db
+          .select({
+            status: users.status,
+            twoFactorEnabled: users.twoFactorEnabled,
+            allowStatus: emailAllowlist.status,
+          })
+          .from(users)
+          .leftJoin(emailAllowlist, sql`lower(${users.email}) = lower(${emailAllowlist.email})`)
+      : Promise.resolve(null),
+    canReadAllowlist
+      ? db
+          .select({
+            status: emailAllowlist.status,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(emailAllowlist)
+          .groupBy(emailAllowlist.status)
+      : Promise.resolve(null),
+    canReadInvitations
+      ? db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(invitations)
+          .where(eq(invitations.status, 'pending'))
+      : Promise.resolve(null),
+    canReadGovernance
+      ? db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(approvalRequests)
+          .where(eq(approvalRequests.status, 'pending'))
+      : Promise.resolve(null),
+    canReadAudit
+      ? db.select({ count: sql<number>`count(*)::int` }).from(auditEvents)
+      : Promise.resolve(null),
+    canReadAudit
+      ? db
+          .select({
+            id: auditEvents.id,
+            occurredAtUtc: auditEvents.occurredAtUtc,
+            actorId: auditEvents.actorId,
+            category: auditEvents.category,
+            action: auditEvents.action,
+            outcome: auditEvents.outcome,
+            entityType: auditEvents.entityType,
+            entityId: auditEvents.entityId,
+          })
+          .from(auditEvents)
+          .orderBy(desc(auditEvents.occurredAtUtc), desc(auditEvents.id))
+          .limit(6)
+      : Promise.resolve(null),
+    canReadGovernance ? getOperatingMode(db) : Promise.resolve(null),
+    checkDatabaseReadiness(),
+  ]);
+
+  let accountMetrics: {
+    registeredUsers: number;
+    activeReadyUsers: number;
+    pendingMfaUsers: number;
+    suspendedUsers: number;
+    revokedAccessUsers: number;
+  } | null = null;
+  if (userBreakdown) {
+    let activeReadyUsers = 0;
+    let pendingMfaUsers = 0;
+    let suspendedUsers = 0;
+    let revokedAccessUsers = 0;
+    for (const row of userBreakdown) {
+      if (row.status === 'suspended') {
+        suspendedUsers++;
+      } else if (row.allowStatus !== 'allowed') {
+        revokedAccessUsers++;
+      } else if (row.twoFactorEnabled) {
+        activeReadyUsers++;
+      } else {
+        pendingMfaUsers++;
+      }
+    }
+    accountMetrics = {
+      registeredUsers: userBreakdown.length,
+      activeReadyUsers,
+      pendingMfaUsers,
+      suspendedUsers,
+      revokedAccessUsers,
+    };
+  }
+
+  let allowlistMetrics: { allowed: number; revoked: number } | null = null;
+  if (allowlistBreakdown) {
+    let allowed = 0;
+    let revoked = 0;
+    for (const row of allowlistBreakdown) {
+      if (row.status === 'allowed') allowed += Number(row.count ?? 0);
+      if (row.status === 'revoked') revoked += Number(row.count ?? 0);
+    }
+    allowlistMetrics = { allowed, revoked };
+  }
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-4xl flex-col justify-center gap-8 px-6 py-16">
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge tone="dark-mint">Foundation Shell · Milestone 02</StatusBadge>
-          <StatusBadge tone="dark-gold">Admin &amp; CMS · No-Index</StatusBadge>
-        </div>
-        <h1 className="font-sans text-3xl font-bold tracking-tight text-pine sm:text-4xl">
-          {brandMetadata.name} Admin Console
-        </h1>
-        <p className="font-sans text-base text-text-secondary">
-          Independently deployable admin shell using Manrope exclusively. Authentication, director
-          governance, CMS workflows, and audit interfaces are scheduled for Milestones 04–05.
-        </p>
-      </header>
-
-      <SurfaceCard tone="dark" className="flex flex-col gap-2">
-        <h2 className="font-sans text-lg font-semibold text-gold">Environment Boundary</h2>
-        <p className="font-sans text-sm leading-relaxed text-alabaster">
-          Search indexing is blocked via robots.txt and X-Robots-Tag headers. No database, auth
-          provider, or customer data is connected in Milestone 02.
-        </p>
-      </SurfaceCard>
-
-      <SurfaceCard tone="light" className="flex flex-col gap-4">
-        <h2 className="font-sans text-lg font-semibold text-pine">Dialog Standard Verification</h2>
-        <p className="font-sans text-sm leading-relaxed text-text-secondary">
-          Default browser alert, confirm, and prompt dialogs are prohibited by ESLint and workspace
-          rules.
-        </p>
-        <AdminDialogCheck />
-      </SurfaceCard>
-    </main>
+    <AdminShell user={session}>
+      <OverviewView
+        accessDenied={params.denied === '1'}
+        data={{
+          capabilities: {
+            canReadUsers,
+            canReadAllowlist,
+            canReadInvitations,
+            canReadGovernance,
+            canReadAudit,
+            canReadNotifications,
+          },
+          isProduction: runtime.appEnv === 'production',
+          metrics: {
+            accounts: accountMetrics,
+            allowlist: allowlistMetrics,
+            pendingInvitations: pendingInvitesRow ? Number(pendingInvitesRow[0]?.count ?? 0) : null,
+            pendingApprovals: pendingApprovalsRow
+              ? Number(pendingApprovalsRow[0]?.count ?? 0)
+              : null,
+            auditEventsTotal: auditCountRow ? Number(auditCountRow[0]?.count ?? 0) : null,
+            unreadNotifications: canReadNotifications ? session.unreadCount : null,
+          },
+          operatingMode,
+          dbStatus,
+          emailProvider: runtime.emailProvider,
+          recentAudit: recentAudit
+            ? recentAudit.map((r) => ({
+                ...r,
+                occurredAtUtc: r.occurredAtUtc.toISOString(),
+              }))
+            : null,
+        }}
+      />
+    </AdminShell>
   );
 }

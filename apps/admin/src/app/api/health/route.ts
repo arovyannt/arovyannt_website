@@ -1,31 +1,36 @@
 import { NextResponse } from 'next/server';
-import { AppEnvironmentSchema, HealthResponseSchema } from '@arovyannt/contracts';
+import { HealthResponseSchema } from '@arovyannt/contracts';
+import { checkDatabaseReadiness } from '@arovyannt/db';
 import { nowUtcIso } from '@arovyannt/utils';
 
 export const dynamic = 'force-dynamic';
 
-export function GET() {
-  const rawEnv = process.env.APP_ENV ?? 'development';
-  const parsedEnv = AppEnvironmentSchema.safeParse(rawEnv);
-  const environment = parsedEnv.success ? parsedEnv.data : 'development';
+/**
+ * Public-safe admin health probe.
+ * Exposes status enum only — never database URLs, credentials, account counts, or stack traces.
+ */
+export async function GET() {
+  const database = await checkDatabaseReadiness();
+  const env = process.env.APP_ENV;
+  const environment =
+    env === 'preview' || env === 'staging' || env === 'production' || env === 'test'
+      ? env
+      : ('development' as const);
 
   const payload = HealthResponseSchema.parse({
-    status: 'ok',
+    status: database === 'down' ? 'degraded' : 'ok',
     service: 'admin',
     environment,
     version: process.env.APP_VERSION ?? '0.1.0',
     timestamp: nowUtcIso(),
     checks: {
       app: 'ok',
-      database: 'not_configured',
+      database,
     },
   });
 
   return NextResponse.json(payload, {
     status: 200,
-    headers: {
-      'Cache-Control': 'no-store',
-      'X-Robots-Tag': 'noindex, nofollow, noarchive',
-    },
+    headers: { 'Cache-Control': 'no-store' },
   });
 }

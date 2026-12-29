@@ -10,16 +10,24 @@
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@arovyannt/auth": "0.1.0",
     "@arovyannt/contracts": "0.1.0",
+    "@arovyannt/db": "0.1.0",
     "@arovyannt/ui": "0.1.0",
     "@arovyannt/utils": "0.1.0",
+    "better-auth": "1.7.32",
+    "drizzle-orm": "0.45.4",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
+    "qrcode": "1.5.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "24.19.5",
+    "@types/qrcode": "1.5.6",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "tailwindcss": "4.3.5",

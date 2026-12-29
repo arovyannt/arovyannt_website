@@ -7,7 +7,13 @@ import { z } from 'zod';
 export const ServiceNameSchema = z.enum(['web', 'admin']);
 export type ServiceName = z.infer<typeof ServiceNameSchema>;
 
-export const AppEnvironmentSchema = z.enum(['development', 'staging', 'production']);
+export const AppEnvironmentSchema = z.enum([
+  'development',
+  'preview',
+  'staging',
+  'production',
+  'test',
+]);
 export type AppEnvironment = z.infer<typeof AppEnvironmentSchema>;
 
 export const DependencyCheckStatusSchema = z.enum(['ok', 'degraded', 'not_configured', 'down']);

@@ -40,13 +40,23 @@ These rules apply across the entire `arovyannt_website` repository. Always read
 - Use isolated `NEXT_DIST_DIR=.next-e2e` builds and dedicated Playwright ports (`3100`/`3101`) for E2E verification. Never run `rm -rf apps/*/.next` while an owner-managed `next dev` server is running.
 - Never commit secrets, tokens, keys, or `.env*` files (except `.env.example`). Run `npm run check:secrets` before milestones close.
 - Use structured logging with automatic PII/secret redaction (`@arovyannt/utils`). Never send sensitive customer data to Telegram.
-- Enforce authorization, allowlist, TOTP, inactivity timeout, quorum rules, and immutable audit logging on the **server** (never client-only).
+- Enforce authorization, allowlist, TOTP, inactivity timeout, quorum rules, and protected, append-only hash-chained audit logging on the **server** (never client-only).
+- Never claim database-owner tamper resistance for application-level audit logs unless independently established.
+- Never allow public registration; `restriction.strict_invite_only` stays enforced until explicitly superseded by the owner.
 - Configurable governance toggles (M04+) require branded confirmation with a typed phrase (e.g. `I CONFIRM`), re-authentication, and audit logging; they must never bypass core auth/authz/audit integrity.
 - During initial delivery (Phase 1), **Shashank Gupta** is the sole development approval authority. Build and test director governance strictly with test accounts and test data; do not involve actual directors or activate live approval cycles without explicit owner consent.
 
-## 4. Git & Permanent Milestone Completion Protocol
+## 4. Knowledge Base Maintenance Contract (Permanent)
 
-- Active development branch: `website-setup-hero-section`. Do **not** create a branch per section.
+- Every forthcoming milestone introducing or modifying an admin feature **must** update its corresponding documentation under `docs/knowledge-base/` within the same milestone (covering new workflows, UI navigation changes, permission changes, governance changes, error/recovery procedures, operational limitations, configuration changes, and feature availability).
+- Keep all committed knowledge-base docs safe for public repository exposure (zero credentials, TOTP secrets, recovery codes, real tokens, DB connection strings, or PII).
+- Front-matter metadata (`visibility`, `requiredPermissions`) is **not** an access-control mechanism. Any future AI assistant must enforce server-side authorization **before** retrieval and generation, remain strictly read-only, and never mutate data, approve requests, change permissions, or execute administrative operations.
+- Run `npm run check:kb` (included in `npm run verify`) to validate metadata completeness, unique IDs, valid internal links, existing source references, and zero secret patterns.
+- Maintain the separate Engineering Blog Register under `docs/engineering-blogs/` incrementally whenever a milestone introduces notable architectural, security, performance, or UX decisions (keep all entries public-repo-safe with zero fabricated claims or sensitive infrastructure IDs).
+
+## 5. Git & Permanent Milestone Completion Protocol
+
+- Continue on the active authorized milestone branch (do **not** create unapproved branches per section). Current M04 branch: `milestone-04` (baseline public site was developed on `website-setup-hero-section`).
 - Do **not** silently change scope or implement future/deferred (`F`/`N`) requirements without owner approval.
 - Every code-generating milestone must conclude with:
   1. Concise implementation summary.

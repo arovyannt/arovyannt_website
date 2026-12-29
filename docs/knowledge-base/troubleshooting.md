@@ -1,0 +1,68 @@
+---
+id: kb-troubleshooting
+title: Troubleshooting Common Issues
+summary: Safe, non-destructive resolution guidance for sign-in, MFA, invitations, governance deadlocks, and permission notices.
+module: support
+audience:
+  - viewer
+  - content_manager
+  - director
+  - administrator
+  - super_administrator
+visibility: general
+requiredPermissions:
+  - admin:overview:read
+milestone: M04
+status: implemented
+sources:
+  - apps/admin/src/components/access-view.tsx
+  - apps/admin/src/components/governance-view.tsx
+  - packages/auth/src/session.ts
+lastVerified: 2026-12-28
+keywords:
+  - troubleshooting
+  - error
+  - locked
+  - expired
+  - deadlock
+  - permission denied
+  - hydration
+---
+
+# Troubleshooting
+
+## Access Denied Redirect
+
+If you are redirected to Overview with an access-denied notice, your role lacks the required server-side permission for that route or action. Access denials are logged in the Audit Trail. Contact a Super Administrator if your role assignment should change.
+
+## Cannot Sign In
+
+- Verify you are using an active, allowlisted email address.
+- Suspended or allowlist-revoked accounts receive the same generic error as invalid passwords to prevent enumeration.
+- If you forgot your password, use `/reset-password`. Note that email delivery in local development is simulated until Resend is configured.
+
+## TOTP Code Rejected or Locked
+
+- Check device clock synchronization (TOTP uses 30-second steps).
+- Wait for the next 30-second code if you see a replay error.
+- After 5 failed attempts, wait 15 minutes for the automatic lockout window to clear, or sign in with an unused single-use recovery code.
+
+## Invitation Rejected or Expired
+
+- Ensure the email is still `allowed` on the allowlist and not already registered.
+- If an allowlist role changed after an invitation was issued, acceptance fails cleanly to prevent role mismatch; an authorized operator must click **Reissue** to generate a new invitation.
+- Already-accepted or revoked invitations cannot be reused.
+
+## Governance Request in Deadlock
+
+When eligible peer directors drop below the required quorum, execution is intentionally blocked. Do not lower quorum silently; follow the proposed director recovery procedure in `docs/architecture/SECURITY_THREAT_MODEL.md`.
+
+## Development Hydration Attribute Warning
+
+Browser extensions (for example ColorZilla adding `cz-shortcut-listen="true"` to `<body>`) can trigger React hydration warnings locally without indicating an application defect. Re-test in a clean incognito profile with extensions disabled before filing a bug.
+
+## Related Guides
+
+- [Authentication](./authentication.md)
+- [Account Management](./account-management.md)
+- [Governance](./governance.md)

@@ -29,7 +29,12 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run check:secrets && npm run build"
+    "check:kb": "node scripts/check-knowledge-base.mjs",
+    "db:generate": "npm run generate --workspace=@arovyannt/db",
+    "db:migrate": "npm run migrate --workspace=@arovyannt/db",
+    "db:seed": "npm run seed --workspace=@arovyannt/db",
+    "db:check": "npm run check --workspace=@arovyannt/db",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run check:kb && npm run check:secrets && npm run build"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

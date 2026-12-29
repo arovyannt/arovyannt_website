@@ -32,7 +32,7 @@ test.describe('Foundation & shell smoke tests', () => {
     const body = await res.json();
     expect(body.status).toBe('ok');
     expect(body.service).toBe('admin');
-    expect(body.checks.database).toBe('not_configured');
+    expect(['ok', 'not_configured']).toContain(body.checks.database);
 
     const robots = await request.get(`${ADMIN_URL}/robots.txt`);
     expect(robots.status()).toBe(200);
@@ -90,8 +90,9 @@ test.describe('Foundation & shell smoke tests', () => {
     expect(bodyFont.toLowerCase()).toContain('manrope');
   });
 
-  test('admin shell uses Manrope exclusively and supports Esc dismissal on dialog', async ({
+  test('admin console redirects unauthenticated traffic to /sign-in and uses Manrope exclusively', async ({
     page,
+    request,
   }) => {
     const externalFontRequests: string[] = [];
     page.on('request', (req) => {
@@ -101,21 +102,16 @@ test.describe('Foundation & shell smoke tests', () => {
       }
     });
 
+    const apiRes = await request.get(`${ADMIN_URL}/api/admin/overview`);
+    expect(apiRes.status()).toBe(401);
+
     await page.goto(ADMIN_URL);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'AROVYANNT Admin Console' }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
     expect(externalFontRequests).toEqual([]);
 
     const headingFont = await page.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily);
     expect(headingFont.toLowerCase()).toContain('manrope');
     expect(headingFont.toLowerCase()).not.toContain('philosopher');
-
-    await page.getByRole('button', { name: 'Test admin confirmation dialog' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Verify governance dialog pattern' });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Cancelled safely');
   });
 });

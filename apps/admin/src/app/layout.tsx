@@ -15,8 +15,8 @@ const manrope = localFont({
 });
 
 export const metadata: Metadata = {
-  title: `${brandMetadata.name} Admin — Foundation Shell`,
-  description: 'Independently deployable AROVYANNT admin and CMS shell.',
+  title: `${brandMetadata.name} Admin Console`,
+  description: 'Protected AROVYANNT administration, governance, and security console.',
   robots: {
     index: false,
     follow: false,

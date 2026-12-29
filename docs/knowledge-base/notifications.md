@@ -1,0 +1,57 @@
+---
+id: kb-notifications
+title: Notifications Inbox and Delivery History
+summary: Explains in-app alerts, live governance lifecycle badges, deduplication, simulated local email delivery, and future Telegram integration.
+module: notifications
+audience:
+  - viewer
+  - content_manager
+  - director
+  - administrator
+  - super_administrator
+visibility: general
+requiredPermissions:
+  - notifications:read
+milestone: M04
+status: implemented
+sources:
+  - packages/auth/src/notifications.ts
+  - packages/auth/src/email.ts
+  - apps/admin/src/components/notifications-view.tsx
+lastVerified: 2026-12-29
+keywords:
+  - notifications
+  - inbox
+  - unread
+  - email
+  - simulated delivery
+  - resend
+  - telegram
+---
+
+# Notifications
+
+## In-App Inbox
+
+- Displays notifications addressed directly to your account email on the `in_app` channel.
+- Duplicate alerts for the same logical event are prevented through unique `dedupKey` constraints.
+- Approval notifications join directly against live `approval_requests` rows so each card reflects current request state (**Pending review**, **Changes requested**, **Approved**, **Completed (executed)**, **Superseded / invalidated**, **Rejected**, **Cancelled**). Orphaned alerts referencing deleted requests are excluded from active inbox lists and unread counts.
+- Viewing a notification link to `/governance` never grants voting authority; voting remains restricted server-side to eligible peer Directors.
+
+## Delivery History (`notifications:manage` — Least-Privilege Scoped)
+
+- **Global delivery log (`notifications:manage` + `audit:events:export`):** Currently **Super Administrator** only; displays recent delivery attempts across recipients and templates.
+- **Invitation + personal scope (`notifications:manage` + `access:invitations:manage`):** **Administrator** sees delivery attempts for their own account and `auth.invitation_issued` records only (email retries restricted to own email).
+- **Personal scope (`notifications:manage` only):** **Director** sees delivery attempts addressed strictly to their own account.
+- **Inbox only (`notifications:read`):** **Content Manager** and **Viewer** see only their personal `in_app` inbox.
+
+- **In-app inbox:** Delivered directly inside the console.
+- **Simulated delivery (local):** Used explicitly in local development when `EMAIL_PROVIDER=local_test`. Displayed as **Simulated** (not real external delivery).
+- **Resend email:** Branded HTML + plain-text adapter implemented using native `fetch` (free tier: 3,000/month, 100/day, 3 verified domains). An HTTP success from Resend is recorded accurately as **Accepted by provider** (not confirmed inbox delivery). Non-2xx responses record sanitized error details (`name` + redacted message, zero keys/emails/URLs) and display an inline warning during invitation creation. **Important test-sender restriction:** While `EMAIL_FROM` uses `onboarding@resend.dev`, Resend only allows sending to the Resend account owner's exact registered email address; sending to any other recipient returns **HTTP 403 (`validation_error`)** until a custom domain (e.g., `arovyannt.in`) is verified (confirmed on 29 December 2026 across two external `gmail.com` invitation attempts in Neon `development` — zero silent fallback occurred). Fails closed if `EMAIL_PROVIDER=resend` is set without `RESEND_API_KEY` and `EMAIL_FROM` (no silent fallback to simulated delivery). Open/click tracking should be disabled at the Resend domain level so auth links are not rewritten. Verified `delivered`/`bounced` webhooks require a hosted endpoint and are deferred beyond Batch B.
+- **Telegram:** Not yet integrated (planned for Milestone 12). Customer PII and secrets are strictly rejected before external chat dispatch.
+- **Token-bearing emails** (invitations, password resets) cannot be retried from stored logs because raw tokens are never persisted. Reissue the invitation or request a fresh password reset instead.
+
+## Related Guides
+
+- [Governance](./governance.md)
+- [Future Capabilities](./future-capabilities.md)
