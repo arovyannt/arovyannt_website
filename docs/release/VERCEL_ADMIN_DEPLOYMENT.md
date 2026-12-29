@@ -1,9 +1,9 @@
 # Vercel Admin Console Deployment Guide (Prepared — Not Executed)
 
-Last updated: 29 December 2026 (M04 Batch B — Batch C Handoff Prep)
+Last updated: 29 December 2026 (M04 Batch C — Preview DB + 7 Accounts Ready; `D-33` / `D-34` Update)
 
 > [!IMPORTANT]
-> **Status:** `apps/admin` is **locally implemented and tested**, with hosted deployment **pending Batch C owner authorization**. Do **not** deploy, configure DNS, or connect production database credentials yet.
+> **Status:** `apps/admin` is **locally implemented and tested**, Neon `preview` (`br-icy-snow-bsyk0l91`) is **migrated, hardened, seeded, and provisioned with 7 fresh synthetic accounts**, and **hosted deployment remains paused pending compliant access-protected hosting verification**. Under **`D-34`**, **Vercel** is retained as the immediate development hosting candidate (subject to **unresolved** Hobby commercial-use eligibility and Admin Preview Password Protection limits — **not** risk-accepted) while **Render** migration/evaluation is deferred (**Render** and **Hostinger** remain future candidates). Under **`D-32`**, Vercel is scheduled for decommissioning before final business release. Do **not** deploy, incur spend, configure DNS, onboard real directors, or connect production database credentials without explicit owner authorization.
 >
 > **Important terminology distinction:** A Vercel project's technical **"Production" deployment target** (e.g., deploying a stable preview URL) is **not** AROVYANNT's authorized business production release. Never connect Neon `production` until Phase 3 release authorization.
 
@@ -21,11 +21,12 @@ Last updated: 29 December 2026 (M04 Batch B — Batch C Handoff Prep)
 
 ## 2. Environment Isolation & Preview Variables (Batch C)
 
-Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-snow-bsyk0l91`, endpoint `ep-late-mode-bs4to48p`) **after**:
+Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-snow-bsyk0l91`, endpoint `ep-late-mode-bs4to48p`) — **DB provisioning completed & verified 29 December 2026**:
 
-1. SQL-creating a least-privilege **`NOINHERIT`** runtime role on `preview` via `psql` (never `neon roles create`, which grants `neon_superuser`!).
-2. Applying Drizzle migrations `0000` + `0001` and `roles-and-grants.sql` using migration-only owner credentials from a local machine.
-3. Seeding reference data (`5` roles, `23` permissions, `10` policies, `environment.identity = 'preview'`).
+1. ~~SQL-create least-privilege **`NOINHERIT`** runtime role `arovyannt_runtime_preview`~~ (**Done 29 Dec 2026** — 0 inherited memberships, `TLSv1.3` `verify-full`).
+2. ~~Apply Drizzle migrations `0000` + `0001` and `roles-and-grants.sql` using migration-only owner credentials locally~~ (**Done 29 Dec 2026** — 24 tables, DDL/audit/marker denials verified).
+3. ~~Seed reference data (`5` roles, `23` permissions, `61` mappings, `10` policies, `environment.identity = 'preview'`, **0 users/allowlist**)~~ (**Done 29 Dec 2026**).
+4. ~~Provision **7 fresh synthetic accounts** (`director-p1..3`, `superadmin-p`, `admin-p`, `content-p`, `viewer-p`) via `apps/admin/scripts/provision-synthetic-preview.ts`~~ (**Done 29 Dec 2026** — `3` registered/eligible directors, **`0` MFA-ready**, `initial_delivery` mode preserved, `0` emails sent; unique passwords stored strictly in gitignored `0600` `apps/admin/.env.preview-accounts.local`).
 
 | Variable                 | Scope       | Preview Value / Notes                                                                                                       |
 | ------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -64,10 +65,10 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 
 ## 4. Vercel Hosting-Plan & Governance Limitations Requiring Owner Resolution
 
-1. **Commercial-use eligibility:** Confirm whether Vercel Hobby permits AROVYANNT Pvt. Ltd. internal/commercial usage, or upgrade to Pro / select an alternative host before operational use.
-2. **Deployment Protection:** Verify Vercel plan entitlements for password protection / Vercel Authentication on preview deployments.
-3. **Public repository visibility:** `arovyannt/arovyannt_website` is currently `PUBLIC` (`isPrivate: false`). Recommend converting to private before live preview OAuth, email, or real director onboarding.
-4. **Independent hosting portability:** Zero reliance on Vercel-only runtime APIs.
+1. **Commercial-use eligibility (`D-32` caveat):** Owner confirmed zero additional hosting spend during development and decommissioning Vercel before final business release. This does **not** resolve Vercel Hobby's personal/non-commercial Terms of Service restriction — upgrade to Pro or use an alternative host before operational/commercial preview use.
+2. **Deployment Protection (`D-32` caveat):** Password Protection is unavailable on Vercel Hobby (Pro add-on `$20/mo/project`; Enterprise included). Standard Vercel Authentication protects team previews on Pro. Do not expose an unprotected Admin URL.
+3. **Public repository visibility (`D-32`):** `arovyannt/arovyannt_website` remains temporarily `PUBLIC` (`isPrivate: false`) during development; must be converted to **`Private`** before final business release or real director onboarding.
+4. **Independent hosting portability (`D-33`, `D-34`, `16-S02`–`16-S07`):** Zero reliance on Vercel-only runtime APIs or proprietary hosting SDKs. Both `apps/web` and `apps/admin` must remain independently packageable as standard OCI-compatible Docker images (M12), with two-host portability proven before final production release (M13). Under **`D-34`**, Vercel is retained as the immediate dev candidate (with Hobby TOS & Admin protection limits still explicitly **unresolved**), and **Render** / **Hostinger** remain deferred future candidates (see `docs/knowledge-base/hosting-and-portability.md`).
 
 ## 5. Ordered Batch C Deployment Runbook (Prepared — Do NOT Execute Without Owner Approval)
 
@@ -76,9 +77,9 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 
 1. **Final development acceptance & diff review:** Owner reviews local closure report, `M04_82_ACCEPTANCE_CRITERIA_RECONCILIATION.md`, and `git diff --stat`.
 2. **Reviewed staging, commit & push (`milestone-04`):** Execute the approved commit and push `milestone-04` to `origin`.
-3. **Provision Neon `preview` (`br-icy-snow-bsyk0l91`):** Using migration-only owner credentials locally, run Drizzle migrations `0000` + `0001`, apply `roles-and-grants.sql`, and SQL-create a least-privilege **`NOINHERIT`** runtime role (`arovyannt_runtime_preview` — never `neon roles create`).
-4. **Environment marker & isolation verification:** Stamp `environment.identity = 'preview'`, seed reference data (`5`/`23`/`10`), verify runtime DDL/`audit_events` mutation denials and mismatched-marker rejection.
-5. **Provision 3 fresh eligible synthetic directors on `preview`:** Create `director-p1..3@test.arovyannt.invalid`, 1 `super_administrator`, 1 `administrator`, 1 `content_manager`, and 1 `viewer` (never reactivate revoked `director-1` or use real directors).
+3. ~~**Provision Neon `preview` (`br-icy-snow-bsyk0l91`):**~~ (**Done 29 Dec 2026**) — Drizzle migrations `0000` + `0001`, `roles-and-grants.sql`, and SQL-created `NOINHERIT` `arovyannt_runtime_preview` verified (`TLSv1.3` `verify-full`).
+4. ~~**Environment marker & isolation verification:**~~ (**Done 29 Dec 2026**) — `environment.identity = 'preview'`, reference data (`5`/`23`/`61`/`10`), DDL/`audit_events`/marker denials verified.
+5. ~~**Provision 3 fresh eligible synthetic directors + 4 role accounts on `preview`:**~~ (**Done 29 Dec 2026**) — `director-p1..3@test.arovyannt.invalid`, `superadmin-p`, `admin-p`, `content-p`, and `viewer-p` provisioned (`3` registered/eligible directors, `0` MFA-ready — mandatory TOTP enrollment enforced on first sign-in; `initial_delivery` preserved; `0` emails sent; unique passwords in gitignored `0600` `apps/admin/.env.preview-accounts.local`).
 6. **Create separate Vercel Admin project (`arovyannt-admin-preview`):** Root directory `apps/admin`, shared source files enabled, independent of `apps/web`.
 7. **Configure Preview-only environment variables & unique secrets:** Set all variables in Section 2 with fresh 32+ char `BETTER_AUTH_SECRET` and `AUTH_ENCRYPTION_KEY`, `APP_ENV=preview`, `EXPECTED_DB_ENV_MARKER=preview`, and `preview` runtime `DATABASE_URL` (no `DATABASE_MIGRATION_URL`, no `production` URL).
 8. **Configure Google OAuth hosted callback:** Register `https://<project>.vercel.app` (JS origin) and `https://<project>.vercel.app/api/auth/callback/google` (redirect URI) in the company Google Cloud OAuth client.
@@ -94,7 +95,7 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 
 Execute with **synthetic accounts only** on the hosted preview URL (keep actual directors excluded):
 
-- [ ] Provision 3 active synthetic Director accounts + 1 Super Administrator + 1 Administrator + 1 Content Manager + 1 Viewer on Neon `preview` (`initial_delivery` mode initially).
+- [x] Provision 3 active synthetic Director accounts + 1 Super Administrator + 1 Administrator + 1 Content Manager + 1 Viewer on Neon `preview` (`initial_delivery` mode initially). _(Completed 29 Dec 2026 on `br-icy-snow-bsyk0l91`; `3` registered/eligible directors, `0` MFA-ready, `0` emails sent.)_
 - [ ] Complete password + mandatory TOTP enrollment for all 3 synthetic directors (confirm `Verifying account` read-only email shown without internal user ID).
 - [ ] Confirm Viewer cannot see/call request creation, audit, or access mutation endpoints; confirm Administrator cannot open `/governance`; confirm Content Manager cannot open `/audit` or `/access`.
 - [ ] Confirm Super Administrator cannot vote on director quorum requests **or** unilaterally cancel another user's request.

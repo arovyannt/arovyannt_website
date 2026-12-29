@@ -1,9 +1,9 @@
-# M04 Acceptance Criteria Reconciliation (All 82 Criteria)
+# M04 Representative Acceptance Criteria Index (82 Items — Not Exact Owner Checklist Mapping)
 
-Date: 2026-12-29 · Branch: `milestone-04` (uncommitted local baseline `ec3279c`)
+Date: 2026-12-29 · Branch: `milestone-04` (committed & pushed at `0eef23c`)
 
-> [!NOTE]
-> **Source Transparency:** The owner's external 82-item manual checklist spreadsheet/document is not committed inside this repository or `AntiGravity_assets/`. Below, **all 82 M04 acceptance criteria** (`AC-01`–`AC-82`) are organized across the exact M04 domains matching the owner-confirmed counts (**6 branding + 15 password/session + 10 Google OAuth + 10 Resend/email/token + 12 RBAC/least-privilege + 12 governance/quorum + 6 audit/notifications + 6 security/DB/env + 5 a11y/build/scans = 82**).
+> [!IMPORTANT]
+> **Source Transparency:** The owner's original external 82-item manual checklist spreadsheet/document is **not** committed inside this repository or `AntiGravity_assets/`. The `AC-01`–`AC-82` entries below are a **representative domain-grouped index** organized by the owner-confirmed counts (**6 branding + 15 password/session + 10 Google OAuth + 10 Resend/email/token + 12 RBAC/least-privilege + 12 governance/quorum + 6 audit/notifications + 6 security/DB/env + 5 a11y/build/scans = 82**). They do **NOT** claim exact 1-to-1 numbering or wording reconciliation with the owner's original external checklist; provide that checklist to perform an exact verbatim mapping.
 >
 > **Permanent Testing & Acceptance Strategy (Owner-Directed):** Engineering (unit, integration, API/DB enforcement, Chromium/WebKit E2E, RBAC negative checks, token lifecycle, concurrency, axe automation, secret scans) verifies technical invariants; owner manual acceptance is consolidated into concise end-to-end business journeys. No criterion is marked passed without concrete supporting evidence.
 
@@ -125,14 +125,14 @@ Date: 2026-12-29 · Branch: `milestone-04` (uncommitted local baseline `ec3279c`
 
 ## H. Security, Database & Environment Isolation (6 Criteria — `AC-72` to `AC-77`)
 
-| ID      | Criterion                                                                                           | Evidence Type               | Status                            | Evidence Ref                                                           |
-| ------- | --------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------- | ---------------------------------------------------------------------- |
-| `AC-72` | 24 PostgreSQL tables, migrations `0000`+`0001`, idempotent seed (`5/23/10`)                         | Live Integration, Automated | **PASS**                          | `db-schema.test.ts` + live Neon `development`                          |
-| `AC-73` | Fail-closed `environment.identity` cross-environment marker blocks mismatched DB runtime/seed       | Live Integration, Automated | **PASS**                          | `env-security.test.ts` + live Neon `development`                       |
-| `AC-74` | Separate gitignored `0600` runtime & migration env files; `DATABASE_MIGRATION_URL` never in runtime | Live Integration            | **PASS**                          | Verified locally + `VERCEL_ADMIN_DEPLOYMENT.md`                        |
-| `AC-75` | Zero secrets in repo, client bundles, or Git history                                                | Automated                   | **PASS**                          | `check:secrets` + client-bundle scan + `git log` scan                  |
-| `AC-76` | `drizzle-kit` moderate dev-only advisory documented (0 critical/high; no RC upgrade)                | Automated                   | **PASS (Risk Accepted Dev-Only)** | `npm audit --json` (`4` moderate dev-only)                             |
-| `AC-77` | Compromised synthetic accounts (`director-1`, `content`) remediated & preserved `revoked`           | Live Integration            | **PASS**                          | Verified Neon `development` (`tf_rows=0`, `unused_rc=0`, `sessions=0`) |
+| ID      | Criterion                                                                                           | Evidence Type               | Status                                | Evidence Ref                                                                                              |
+| ------- | --------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `AC-72` | 24 PostgreSQL tables, migrations `0000`+`0001`, idempotent seed (`5/23/10`)                         | Live Integration, Automated | **PASS**                              | `db-schema.test.ts` + live Neon `development`                                                             |
+| `AC-73` | Fail-closed `environment.identity` cross-environment marker blocks mismatched DB runtime/seed       | Live Integration, Automated | **PASS**                              | `env-security.test.ts` + live Neon `development`                                                          |
+| `AC-74` | Separate gitignored `0600` runtime & migration env files; `DATABASE_MIGRATION_URL` never in runtime | Live Integration            | **PASS**                              | Verified locally + `VERCEL_ADMIN_DEPLOYMENT.md`                                                           |
+| `AC-75` | Zero secrets in repo, client bundles, or Git history                                                | Automated                   | **PASS**                              | `check:secrets` + client-bundle scan + `git log` scan                                                     |
+| `AC-76` | `drizzle-kit` moderate dev-only advisory documented (0 critical/high; no RC upgrade)                | Automated                   | **DOCUMENTED (Pending Owner Review)** | `npm audit --json` (`4` moderate dev-only; **not** formally risk-accepted by owner; track Drizzle 1.0 GA) |
+| `AC-77` | Compromised synthetic accounts (`director-1`, `content`) remediated & preserved `revoked`           | Live Integration            | **PASS**                              | Verified Neon `development` (`tf_rows=0`, `unused_rc=0`, `sessions=0`)                                    |
 
 ## I. Accessibility, Builds, Hydration & Cross-Browser (5 Criteria — `AC-78` to `AC-82`)
 

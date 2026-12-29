@@ -16,7 +16,7 @@ milestone: M04
 status: implemented
 sources:
   - docs/knowledge-base/README.md
-lastVerified: 2026-12-28
+lastVerified: 2026-12-29
 keywords:
   - index
   - navigation
@@ -41,11 +41,12 @@ keywords:
 
 ## Administrator & Governance Guidance
 
-| Document                                               | Module         | Status      | Summary                                                                                         |
-| ------------------------------------------------------ | -------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| [account-management.md](./account-management.md)       | Access Control | Implemented | Allowlisting, single-use invitations, reissue, suspension, role reassignment, and bootstrap CLI |
-| [roles-and-permissions.md](./roles-and-permissions.md) | RBAC           | Implemented | Five-role matrix, explicit deny overrides, and anti-escalation safeguards                       |
-| [governance.md](./governance.md)                       | Governance     | Implemented | Equal director quorum, payload-hash binding, thresholds, locked policies, and deadlock handling |
-| [audit-trail.md](./audit-trail.md)                     | Audit Trail    | Implemented | Protected append-only hash-chained events, filtering, redaction, and limitations                |
+| Document                                                   | Module         | Status      | Summary                                                                                         |
+| ---------------------------------------------------------- | -------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| [account-management.md](./account-management.md)           | Access Control | Implemented | Allowlisting, single-use invitations, reissue, suspension, role reassignment, and bootstrap CLI |
+| [roles-and-permissions.md](./roles-and-permissions.md)     | RBAC           | Implemented | Five-role matrix, explicit deny overrides, and anti-escalation safeguards                       |
+| [governance.md](./governance.md)                           | Governance     | Implemented | Equal director quorum, payload-hash binding, thresholds, locked policies, and deadlock handling |
+| [audit-trail.md](./audit-trail.md)                         | Audit Trail    | Implemented | Protected append-only hash-chained events, filtering, redaction, and limitations                |
+| [hosting-and-portability.md](./hosting-and-portability.md) | Infrastructure | Planned     | Permanent D-33 hosting independence, OCI direction, adapter boundaries, and Render candidate    |
 
 See [README.md](./README.md) for maintenance rules and public-repository safety requirements.

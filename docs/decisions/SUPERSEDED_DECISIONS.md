@@ -1,6 +1,6 @@
 # Superseded Decision Register
 
-Last updated: Milestone 02 (25 December 2026)
+Last updated: Milestone 04 Batch C (29 December 2026)
 
 | Superseded Item                                                                                                                         | Replaced By                                                                           | Reason                                                             |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -13,5 +13,5 @@ Last updated: Milestone 02 (25 December 2026)
 | Directors visual brief quorum/sequence rules                                                                                            | Handoff v1.2 governance rules + Shashank sole Phase 1 authority                       | Historical executive summary has no independent authority.         |
 | `05_Historical_Documents/antigravity_best_practices.md` model/context/caching claims (_Gemini 1.5 Pro_, _2M context_, _10-day threads_) | Repository-persisted `docs/` + live Antigravity UI verification                       | Unverified/outdated historical claims.                             |
 | Embedding Hero V4 via `<iframe>` or standalone HTML                                                                                     | React/TypeScript component reimplementation (Milestone 03)                            | Maintainability, SEO, accessibility, and performance.              |
-| Branch-per-section Git workflow                                                                                                         | Single active branch `website-setup-hero-section` with approved checkpoints           | Handoff v1.2 Git discipline.                                       |
+| Branch-per-section Git workflow                                                                                                         | Single active, owner-authorized development branch with approved checkpoints          | Handoff v1.2 Git discipline (`D-13`).                              |
 | Earliest launch date `16 January 2027` as a hard deadline                                                                               | Quality-first incremental delivery                                                    | Explicitly not a commitment (Handoff v1.2).                        |
