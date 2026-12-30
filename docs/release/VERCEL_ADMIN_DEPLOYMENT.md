@@ -1,9 +1,9 @@
-# Vercel Admin Console Deployment Guide (Prepared — Not Executed)
+# Vercel Admin Console Deployment Guide (Preview Deployed on `develop`)
 
-Last updated: 29 December 2026 (M04 Batch C — Preview DB + 7 Accounts Ready; `D-33` / `D-34` Update)
+Last updated: 31 December 2026 (M04 Closed on `develop` @ `eb5cb04`, PR #3)
 
 > [!IMPORTANT]
-> **Status:** `apps/admin` is **locally implemented and tested**, Neon `preview` (`br-icy-snow-bsyk0l91`) is **migrated, hardened, seeded, and provisioned with 7 fresh synthetic accounts**, and **hosted deployment remains paused pending compliant access-protected hosting verification**. Under **`D-34`**, **Vercel** is retained as the immediate development hosting candidate (subject to **unresolved** Hobby commercial-use eligibility and Admin Preview Password Protection limits — **not** risk-accepted) while **Render** migration/evaluation is deferred (**Render** and **Hostinger** remain future candidates). Under **`D-32`**, Vercel is scheduled for decommissioning before final business release. Do **not** deploy, incur spend, configure DNS, onboard real directors, or connect production database credentials without explicit owner authorization.
+> **Status:** M04 is **formally completed and owner-accepted** on protected **`develop`** (`eb5cb04`, PR #3). Both `apps/web` and `apps/admin` Preview deployments succeeded; the permanent Admin Preview URL is **`https://arovyannt-admin-git-develop-arovyannt.vercel.app`** (`BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, and Google OAuth migrated to `develop`; Google sign-in/MFA/sign-out verified; deployment-specific URL rejected `HTTP 403 INVALID_ORIGIN`; Vercel Protection Bypass for Automation secret revoked and local copy removed; `13` residual synthetic sessions revoked while owner accounts and historical records remain preserved). Under **`D-34`**, **Vercel** remains the immediate development hosting candidate (subject to **unresolved** Hobby commercial-use eligibility and Admin Preview Password Protection limits — **not** risk-accepted) while **Render** and **Hostinger** remain deferred future candidates. Under **`D-32`**, Vercel is scheduled for decommissioning before final business release. Do **not** incur spend, configure DNS, onboard real directors, or connect production database credentials without explicit owner authorization.
 >
 > **Important terminology distinction:** A Vercel project's technical **"Production" deployment target** (e.g., deploying a stable preview URL) is **not** AROVYANNT's authorized business production release. Never connect Neon `production` until Phase 3 release authorization.
 
@@ -16,7 +16,7 @@ Last updated: 29 December 2026 (M04 Batch C — Preview DB + 7 Accounts Ready; `
 - **Framework Preset:** Next.js.
 - **Install Command:** Default (`npm install` at monorepo workspace root; keep `@tailwindcss/postcss` and build tools accessible).
 - **Build Command:** Default (`next build`, honoring `transpilePackages` in `apps/admin/next.config.ts`).
-- **Stable Hosted Test URL:** Assign a stable Vercel preview domain (`https://<project>.vercel.app`) rather than ephemeral commit URLs so Google OAuth redirect URIs remain valid across deployments.
+- **Stable Hosted Test URL:** Permanent `develop` branch Preview URL: **`https://arovyannt-admin-git-develop-arovyannt.vercel.app`** (`BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, and Google OAuth redirect URIs are pinned strictly to this stable origin so deployment-specific URLs return `HTTP 403 INVALID_ORIGIN`).
 - **Custom Domain / DNS:** **Do not attach `arovyannt.in` or any custom domain during Preview / Batch C.**
 
 ## 2. Environment Isolation & Preview Variables (Batch C)
@@ -76,7 +76,7 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 > **Vercel Preview vs. Production Target Safety:** A merge to `main` in a Vercel project linked to `main` triggers that project's **technical Production build**. **Do NOT bind Neon `production` credentials, real director accounts, or `arovyannt.in` to Vercel's technical Production target during M04.** Either configure the Admin Vercel project with **only** Preview/isolated `preview` credentials (leaving `main` disconnected or bound strictly to `preview` until Phase 3 authorization), OR pause automatic production deployments in Vercel Project Settings (`Ignored Build Step` / branch control) until Phase 3.
 
 1. **Final development acceptance & diff review:** Owner reviews local closure report, `M04_82_ACCEPTANCE_CRITERIA_RECONCILIATION.md`, and `git diff --stat`.
-2. **Reviewed staging, commit & push (`milestone-04`):** Execute the approved commit and push `milestone-04` to `origin`.
+2. ~~**Reviewed staging, commit & push (`milestone-04`):**~~ Merged into protected `develop` via PR #3 (`eb5cb04`). Future milestone/feature branches originate from `develop` and open PRs targeting `develop` (`D-13`).
 3. ~~**Provision Neon `preview` (`br-icy-snow-bsyk0l91`):**~~ (**Done 29 Dec 2026**) — Drizzle migrations `0000` + `0001`, `roles-and-grants.sql`, and SQL-created `NOINHERIT` `arovyannt_runtime_preview` verified (`TLSv1.3` `verify-full`).
 4. ~~**Environment marker & isolation verification:**~~ (**Done 29 Dec 2026**) — `environment.identity = 'preview'`, reference data (`5`/`23`/`61`/`10`), DDL/`audit_events`/marker denials verified.
 5. ~~**Provision 3 fresh eligible synthetic directors + 4 role accounts on `preview`:**~~ (**Done 29 Dec 2026**) — `director-p1..3@test.arovyannt.invalid`, `superadmin-p`, `admin-p`, `content-p`, and `viewer-p` provisioned (`3` registered/eligible directors, `0` MFA-ready — mandatory TOTP enrollment enforced on first sign-in; `initial_delivery` preserved; `0` emails sent; unique passwords in gitignored `0600` `apps/admin/.env.preview-accounts.local`).

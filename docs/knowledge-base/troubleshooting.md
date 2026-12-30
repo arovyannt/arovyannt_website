@@ -18,7 +18,7 @@ sources:
   - apps/admin/src/components/access-view.tsx
   - apps/admin/src/components/governance-view.tsx
   - packages/auth/src/session.ts
-lastVerified: 2026-12-30
+lastVerified: 2026-12-31
 keywords:
   - troubleshooting
   - error
@@ -34,6 +34,14 @@ keywords:
 ## Access Denied Redirect
 
 If you are redirected to Overview with an access-denied notice, your role lacks the required server-side permission for that route or action. Access denials are logged in the Audit Trail. Contact a Super Administrator if your role assignment should change.
+
+## HTTP 403 `INVALID_ORIGIN` on Preview URLs
+
+When signing in, submitting forms, or returning from Google OAuth on a hosted Preview deployment, an **`HTTP 403 INVALID_ORIGIN`** response usually means you opened an **ephemeral deployment-specific preview URL** (containing a unique deployment hash) instead of the stable integration-branch URL.
+
+- **Why this is intentional:** `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, and Google OAuth redirect URIs are pinned strictly to the single permanent `develop` Preview origin to prevent CSRF, cross-preview phishing, and wildcard `*.vercel.app` exposure. Do **not** weaken origin validation or add wildcard trusted origins.
+- **Resolution:** Close the deployment-specific URL and open the permanent Admin Preview URL instead: **`https://arovyannt-admin-git-develop-arovyannt.vercel.app`**.
+- **If the error appears on the permanent URL:** Verify `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` match the exact HTTPS scheme and host (no trailing slash) and clear stale browser cookies before retrying. See [Hosting Independence & Deployment Portability](./hosting-and-portability.md#2-permanent-branching--preview-deployment-workflow-d-13).
 
 ## Cannot Sign In
 

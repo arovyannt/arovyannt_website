@@ -19,7 +19,7 @@ sources:
   - docs/architecture/ADR-0001-monorepo-foundation.md
   - docs/architecture/ENVIRONMENT_ISOLATION.md
   - docs/traceability/REQUIREMENTS_MATRIX.md
-lastVerified: 2026-12-30
+lastVerified: 2026-12-31
 keywords:
   - hosting independence
   - portability
@@ -59,7 +59,22 @@ This guide documents AROVYANNT's permanent hosting-independence and deployment-p
 11. **Nonstandard runtime caveat (`16-S07`):** Cloudflare Workers and other nonstandard edge/isolate runtimes require separate compatibility validation; do **not** claim universal runtime compatibility.
 12. **Regional alignment (`D-33`):** Prioritize geographic and network proximity between latency-sensitive backend services (application runtimes / serverless functions) and primary databases so multi-query request paths do not incur cross-continent RTT penalties. Always evaluate region placement jointly across **data residency**, **availability**, **cost**, and **measured performance** — verify actual execution regions via response telemetry rather than assuming defaults. _(Verified in Preview: aligning compute with the primary database region reduced warm page latency from ~3.3–5.1 s to ~154–184 ms; subsequent Phase C optimization tightened JSON APIs ~6.5–13.3% further, while verified idle serverless database wake-up added ~1.8 s on the first cold query.)_
 
-## 2. Deployment & Hosting Candidate Direction
+## 2. Permanent Branching & Preview Deployment Workflow (`D-13`)
+
+- **`main`:** Owner-approved release baseline. Merging into `main` requires explicit release approval.
+- **`develop`:** Permanent integration and Preview branch (protected — never push directly).
+- **Permanent Admin Preview URL:** `https://arovyannt-admin-git-develop-arovyannt.vercel.app` (bound to `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, and Google OAuth redirect URI; protected behind Vercel Deployment Protection). Deployment-specific commit URLs intentionally return `HTTP 403 INVALID_ORIGIN` — see [Troubleshooting](./troubleshooting.md#http-403-invalid_origin-on-preview-urls).
+- **Starting any new milestone or feature branch:** Always branch from the latest `develop` after confirming the branch name with the project owner:
+
+  ```bash
+  git switch develop
+  git pull --ff-only origin develop
+  git switch -c <new-branch-name>
+  ```
+
+- **Pull requests:** Target all implementation and documentation closure PRs to `develop`.
+
+## 3. Deployment & Hosting Candidate Direction
 
 | Stage / Target                             | Current Status (`D-32` / `D-33` / `D-34`)                                                                                                                                                        | Key Guardrails                                                                                                                                                                                 |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,7 +83,7 @@ This guide documents AROVYANNT's permanent hosting-independence and deployment-p
 | **Render & Hostinger (Future Candidates)** | **Render** migration/evaluation **deferred** (`D-34`); both **Render** and **Hostinger** remain future hosting candidates.                                                                       | Zero additional expenditure, no custom domain/DNS changes, no deployment, and no production credentials until explicitly authorized by owner.                                                  |
 | **Future Production (`Phase 2 / 3`)**      | Unselected; must satisfy OCI Docker packaging (M12, `16-S02`) and **two-host OCI image portability proof** (M13, `16-S06`) with isolated `production` Neon/PostgreSQL credentials before launch. | `arovyannt/arovyannt_website` must be converted to `Private` (`D-32`) prior to real director onboarding or final business release.                                                             |
 
-## 3. Environment & Runtime Portability Checklist (Target Architecture)
+## 4. Environment & Runtime Portability Checklist (Target Architecture)
 
 When containerization and hosted environments are implemented in authorized milestones, each deployable image must satisfy:
 
@@ -79,13 +94,13 @@ When containerization and hosted environments are implemented in authorized mile
 - **No startup migrations:** Keep schema migrations strictly in separate migration-only CLI/CI jobs with isolated credentials (`DATABASE_MIGRATION_URL`), never loaded into the application runtime.
 - **Fail-closed environment identity:** Retain `APP_ENV`, `EXPECTED_DB_ENV_MARKER`, and server-enforced database marker checks across every hosted environment (see `docs/architecture/ENVIRONMENT_ISOLATION.md`).
 
-## 4. Access Classification, Future RAG & Public Blog Separation
+## 5. Access Classification, Future RAG & Public Blog Separation
 
 - **Front-matter is not access control:** The `visibility: restricted_admin_guidance` and `requiredPermissions: [settings:security:manage]` fields classify this document for human readers and future indexing pipelines only. The planned M11 read-only AI assistant **must** enforce server-side authorization **before** retrieval and generation.
 - **Public-repository sanitization:** Because this document is committed to a temporarily public repository, never add hosting account IDs, dashboard URLs containing tokens, private IP addresses, webhook secrets, or real operator emails.
 - **Separation from Engineering Blog Register:** Operational hosting policies and deployment checklists belong in `docs/knowledge-base/` and `docs/architecture/`. High-level public-safe engineering stories and trade-offs belong separately in `docs/engineering-blogs/`.
 
-## 5. Authorization Boundaries
+## 6. Authorization Boundaries
 
 Without explicit written approval from the project owner:
 

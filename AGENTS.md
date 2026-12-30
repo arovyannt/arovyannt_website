@@ -63,7 +63,18 @@ Every subsequent milestone must maintain **two distinct, continuously evolving k
 
 ## 5. Git & Permanent Milestone Completion Protocol
 
-- Continue on the active authorized milestone branch (do **not** create unapproved branches per section). Current M04 branch: `milestone-04` (baseline public site was developed on `website-setup-hero-section`).
+- **Permanent branching strategy (`D-13`):**
+  - `main` remains the owner-approved release baseline.
+  - `develop` is the permanent integration and Preview branch.
+  - Every subsequent milestone or feature branch must originate from the latest `develop`.
+  - Before starting any new milestone or feature, explicitly confirm branch creation with the owner and provide:
+    ```bash
+    git switch develop
+    git pull --ff-only origin develop
+    git switch -c <new-branch-name>
+    ```
+  - All implementation PRs target `develop`. Merging into `main` requires explicit release approval.
+  - Do **not** create unapproved branches per task or subsection or push directly to protected `develop`/`main`.
 - Do **not** silently change scope or implement future/deferred (`F`/`N`) requirements without owner approval.
 - Every code-generating milestone must conclude with:
   1. Concise implementation summary.
