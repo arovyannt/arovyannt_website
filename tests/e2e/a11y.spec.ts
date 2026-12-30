@@ -40,18 +40,13 @@ test.describe('WCAG 2.2 AA accessibility checks', () => {
     expect(results.violations).toEqual([]);
   });
 
-  test('admin shell has zero WCAG 2.2 AA violations (resting & dialog open)', async ({ page }) => {
-    await page.goto(ADMIN_URL);
-    const resting = await new AxeBuilder({ page })
+  test('admin sign-in page has zero WCAG 2.2 AA violations', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ADMIN_URL}/sign-in`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+    const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
-    expect(resting.violations).toEqual([]);
-
-    await page.getByRole('button', { name: 'Test admin confirmation dialog' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    const withDialog = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(withDialog.violations).toEqual([]);
+    expect(results.violations).toEqual([]);
   });
 });

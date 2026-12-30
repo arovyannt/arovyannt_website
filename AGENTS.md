@@ -36,17 +36,34 @@ These rules apply across the entire `arovyannt_website` repository. Always read
 ## 3. Architecture, Security & Governance
 
 - Single monorepo (`npm` workspaces) with two independently deployable Next.js + strict TypeScript apps (`apps/web`, `apps/admin`) and shared packages (`packages/*`).
-- Maintain hosting independence (no lock-in to Vercel-only runtime features).
+- Maintain permanent hosting independence, deployment portability, and **regional alignment** (**`D-33`**, `16-S02`–`16-S07`): preserve standard Node.js, Next.js, PostgreSQL, Drizzle, and Better Auth; prioritize geographic/network proximity between latency-sensitive backend services and primary databases while balancing data residency, availability, cost, and measured performance; keep both `apps/web` and `apps/admin` independently packageable as standard OCI-compatible Docker images with isolated provider config, standard env vars, portable health checks, configurable ports, graceful shutdown, externally managed secrets, and provider-independent integration adapters. Never introduce proprietary hosting SDKs without explicit owner approval, never weaken security/governance/isolation for hosting-plan restrictions, and do not claim universal compatibility with nonstandard runtimes (e.g. Cloudflare Workers) without separate validation. Demonstrate two-host portability with identical images before final production release (M13). Per **`D-34`**, Vercel is retained as the immediate dev hosting candidate (plan eligibility and Admin Preview protection remain unresolved, not risk-accepted), while Render evaluation is deferred (Render and Hostinger remain future candidates); zero spend, DNS changes, real director onboarding, or production creds without owner authorization.
 - Use isolated `NEXT_DIST_DIR=.next-e2e` builds and dedicated Playwright ports (`3100`/`3101`) for E2E verification. Never run `rm -rf apps/*/.next` while an owner-managed `next dev` server is running.
 - Never commit secrets, tokens, keys, or `.env*` files (except `.env.example`). Run `npm run check:secrets` before milestones close.
 - Use structured logging with automatic PII/secret redaction (`@arovyannt/utils`). Never send sensitive customer data to Telegram.
-- Enforce authorization, allowlist, TOTP, inactivity timeout, quorum rules, and immutable audit logging on the **server** (never client-only).
+- Enforce authorization, allowlist, TOTP, inactivity timeout, quorum rules, and protected, append-only hash-chained audit logging on the **server** (never client-only).
+- Never claim database-owner tamper resistance for application-level audit logs unless independently established.
+- Never allow public registration; `restriction.strict_invite_only` stays enforced until explicitly superseded by the owner.
 - Configurable governance toggles (M04+) require branded confirmation with a typed phrase (e.g. `I CONFIRM`), re-authentication, and audit logging; they must never bypass core auth/authz/audit integrity.
 - During initial delivery (Phase 1), **Shashank Gupta** is the sole development approval authority. Build and test director governance strictly with test accounts and test data; do not involve actual directors or activate live approval cycles without explicit owner consent.
 
-## 4. Git & Permanent Milestone Completion Protocol
+## 4. Dual Knowledge Management Contract (Permanent)
 
-- Active development branch: `website-setup-hero-section`. Do **not** create a branch per section.
+Every subsequent milestone must maintain **two distinct, continuously evolving knowledge streams** (review existing files before creating new ones to avoid duplication):
+
+1. **Admin Assistant RAG Knowledge Base (`docs/knowledge-base/`):**
+   - Incrementally update role-aware operational docs covering procedures, permissions, workflows, troubleshooting, security policies, configuration changes, operational limitations, feature availability, and FAQs within the same milestone.
+   - Keep structured YAML front matter (`id`, `audience`, `visibility`, `requiredPermissions`, `sources`, `lastVerified`, `keywords`), clear headings, and strict alignment with implemented functionality.
+   - Keep all committed docs safe for public repository exposure (zero credentials, TOTP secrets, recovery codes, real tokens, DB connection strings, PII, sensitive infrastructure details, or unapproved procedures).
+   - Front-matter metadata (`visibility`, `requiredPermissions`) is **not** an access-control mechanism. Any future AI assistant must enforce server-side authorization **before** retrieval and generation, remain strictly read-only, and never mutate data, approve requests, change permissions, or execute administrative operations.
+   - Run `npm run check:kb` (included in `npm run verify`) to validate metadata completeness, unique IDs, valid internal links, existing source references, and zero secret patterns.
+2. **Engineering Learnings & Technical Blog Register (`docs/engineering-blogs/`):**
+   - Incrementally update `docs/engineering-blogs/REGISTER.md` whenever a milestone introduces notable architectural, security, performance, reliability, or UX decisions — capturing challenges, root causes, solutions, alternatives considered, trade-offs, verified measurable outcomes, practical takeaways, and suggested diagrams/charts/infographics.
+   - Strictly separate publishable engineering knowledge from confidential implementation details (zero fabricated claims, real emails, credentials, or sensitive infrastructure IDs).
+   - Actual blog writing, graphic creation, and RAG assistant implementation remain deferred to their authorized milestones.
+
+## 5. Git & Permanent Milestone Completion Protocol
+
+- Continue on the active authorized milestone branch (do **not** create unapproved branches per section). Current M04 branch: `milestone-04` (baseline public site was developed on `website-setup-hero-section`).
 - Do **not** silently change scope or implement future/deferred (`F`/`N`) requirements without owner approval.
 - Every code-generating milestone must conclude with:
   1. Concise implementation summary.

@@ -25,7 +25,7 @@
 
 ## Git & Testing Discipline
 
-- Work incrementally on `website-setup-hero-section`; do not create a branch per section.
+- Work incrementally on the single active, owner-authorized development branch (currently `milestone-04`); do not create branches per task or subsection (`D-13`).
 - Production E2E builds use isolated `NEXT_DIST_DIR=.next-e2e` (`npm run build:e2e`) and dedicated Playwright ports (`3100`/`3101`) so active `next dev` servers on `.next/dev` (`3000`/`3001`) are never disrupted. Never run `rm -rf apps/*/.next` while an owner-managed dev server is running.
 - Every increment runs `npm run verify` + `npm run test:e2e` as relevant before requesting owner review.
 - Commit and push only when explicitly authorized by Shashank Gupta.

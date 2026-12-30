@@ -120,6 +120,7 @@ export function FooterWordmark() {
               variant={surface.variant}
               alwaysActive
               windowRect={windowRect}
+              maxActiveRipples={2}
               className={styles.canvas}
               onStateChange={setAnimState}
             />

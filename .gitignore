@@ -23,6 +23,7 @@ next-env.d.ts
 coverage/
 playwright-report/
 test-results/
+.pglite-*/
 
 # Logs & OS files
 *.log
