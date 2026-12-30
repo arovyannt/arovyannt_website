@@ -12,13 +12,19 @@ export interface SecurityData {
   email: string;
   twoFactorEnabled: boolean;
   isFresh: boolean;
+  isRoutineFresh: boolean;
+  isCriticalFresh: boolean;
+  canManagePolicy: boolean;
   unusedRecoveryCodes: number;
   googleConfigured: boolean;
   policy: {
     inactivityMinutes: number;
     absoluteExpiryHours: number;
+    routineFreshAuthMinutes: number;
+    criticalFreshAuthMinutes: number;
     freshAuthMinutes: number;
     totpMaxFailedAttempts: number;
+    totpLockoutMinutes: number;
   };
   sessions: Array<{
     id: string;
@@ -179,13 +185,22 @@ export function SecurityView({ initialData }: { initialData: SecurityData }) {
               <dd className="font-semibold text-pine">{data.policy.absoluteExpiryHours} hours</dd>
             </div>
             <div className="flex items-center justify-between border-b border-border-subtle pb-2">
-              <dt className="text-text-secondary">Fresh Re-Auth Window</dt>
-              <dd className="font-semibold text-pine">{data.policy.freshAuthMinutes} minutes</dd>
+              <dt className="text-text-secondary">Routine Sensitive Re-Auth Window</dt>
+              <dd className="font-semibold text-pine">
+                {data.policy.routineFreshAuthMinutes} minutes
+              </dd>
+            </div>
+            <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+              <dt className="text-text-secondary">Critical / Director / Policy Re-Auth</dt>
+              <dd className="font-semibold text-pine">
+                {data.policy.criticalFreshAuthMinutes} minutes
+              </dd>
             </div>
             <div className="flex items-center justify-between">
               <dt className="text-text-secondary">TOTP Lockout Threshold</dt>
               <dd className="font-semibold text-pine">
-                {data.policy.totpMaxFailedAttempts} failed attempts (15 min lockout)
+                {data.policy.totpMaxFailedAttempts} failed attempts (
+                {data.policy.totpLockoutMinutes} min lockout)
               </dd>
             </div>
           </dl>
@@ -272,7 +287,8 @@ export function SecurityView({ initialData }: { initialData: SecurityData }) {
         description="Invalidates all existing recovery codes and generates 10 fresh single-use codes."
         confirmLabel="Regenerate codes"
         requireReason={false}
-        needsReauth={!data.isFresh}
+        needsReauth={!data.isCriticalFresh}
+        reauthWindowLabel={`${data.policy.criticalFreshAuthMinutes}-minute critical window`}
         onCancel={() => setShowRegen(false)}
         onConfirm={async ({ confirmationPhrase }) => {
           const res = await fetch('/api/admin/security', {

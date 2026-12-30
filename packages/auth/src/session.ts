@@ -4,11 +4,18 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import {
   ROLE_LABELS,
   SESSION_POLICY,
+  SessionPolicyConfigSchema,
+  UpdateSessionPolicyInputSchema,
+  getRequiredReauthTier,
   type PermissionKey,
+  type ReauthTier,
   type RoleKey,
+  type SessionPolicyConfig,
+  type UpdateSessionPolicyInput,
 } from '@arovyannt/contracts';
 import {
   accounts,
+  appSettings,
   emailAllowlist,
   getAdminRuntimeEnv,
   invitations,
@@ -59,6 +66,188 @@ function getEncryptionKey(): string {
   return runtime.encryptionKey || 'dev-only-ephemeral-enc-key-not-for-production-32c';
 }
 
+export interface EffectiveSessionPolicy extends SessionPolicyConfig {
+  inactivityTimeoutMs: number;
+  absoluteExpiryMs: number;
+  routineFreshAuthWindowMs: number;
+  criticalFreshAuthWindowMs: number;
+  totpLockoutMs: number;
+}
+
+function toEffectivePolicy(config: SessionPolicyConfig): EffectiveSessionPolicy {
+  return {
+    ...config,
+    inactivityTimeoutMs: config.inactivityTimeoutMinutes * 60 * 1000,
+    absoluteExpiryMs: config.absoluteExpiryHours * 60 * 60 * 1000,
+    routineFreshAuthWindowMs: config.routineFreshAuthWindowMinutes * 60 * 1000,
+    criticalFreshAuthWindowMs: config.criticalFreshAuthWindowMinutes * 60 * 1000,
+    totpLockoutMs: config.totpLockoutMinutes * 60 * 1000,
+  };
+}
+
+/**
+ * Loads the active session & tiered re-authentication policy from `app_settings['security.session_policy']`.
+ * Backward-compatible with legacy `{ freshAuthWindowMinutes }` records (maps to critical window,
+ * keeping routine window at 40m unless explicitly configured) and fails safely to D-35 defaults.
+ */
+export async function getEffectiveSessionPolicy(db: AppDb): Promise<EffectiveSessionPolicy> {
+  const defaults: SessionPolicyConfig = {
+    inactivityTimeoutMinutes: Math.round(SESSION_POLICY.inactivityTimeoutMs / 60_000),
+    absoluteExpiryHours: Math.round(SESSION_POLICY.absoluteExpiryMs / 3_600_000),
+    routineFreshAuthWindowMinutes: Math.round(SESSION_POLICY.routineFreshAuthWindowMs / 60_000),
+    criticalFreshAuthWindowMinutes: Math.round(SESSION_POLICY.criticalFreshAuthWindowMs / 60_000),
+    totpMaxFailedAttempts: SESSION_POLICY.totpMaxFailedAttempts,
+    totpLockoutMinutes: Math.round(SESSION_POLICY.totpLockoutMs / 60_000),
+  };
+
+  try {
+    const [row] = await db
+      .select({ valueJson: appSettings.valueJson })
+      .from(appSettings)
+      .where(eq(appSettings.key, 'security.session_policy'))
+      .limit(1);
+
+    if (!row?.valueJson || typeof row.valueJson !== 'object') {
+      return toEffectivePolicy(defaults);
+    }
+    const raw = row.valueJson as Record<string, unknown>;
+    const legacyCritical =
+      typeof raw.freshAuthWindowMinutes === 'number' ? raw.freshAuthWindowMinutes : undefined;
+    const criticalMinutes =
+      typeof raw.criticalFreshAuthWindowMinutes === 'number'
+        ? raw.criticalFreshAuthWindowMinutes
+        : (legacyCritical ?? defaults.criticalFreshAuthWindowMinutes);
+    const routineMinutes =
+      typeof raw.routineFreshAuthWindowMinutes === 'number'
+        ? raw.routineFreshAuthWindowMinutes
+        : Math.max(defaults.routineFreshAuthWindowMinutes, criticalMinutes);
+
+    const parsed = SessionPolicyConfigSchema.safeParse({
+      inactivityTimeoutMinutes: raw.inactivityTimeoutMinutes ?? defaults.inactivityTimeoutMinutes,
+      absoluteExpiryHours: raw.absoluteExpiryHours ?? defaults.absoluteExpiryHours,
+      routineFreshAuthWindowMinutes: routineMinutes,
+      criticalFreshAuthWindowMinutes: criticalMinutes,
+      totpMaxFailedAttempts: raw.totpMaxFailedAttempts ?? defaults.totpMaxFailedAttempts,
+      totpLockoutMinutes: raw.totpLockoutMinutes ?? defaults.totpLockoutMinutes,
+    });
+    return toEffectivePolicy(parsed.success ? parsed.data : defaults);
+  } catch {
+    return toEffectivePolicy(defaults);
+  }
+}
+
+/**
+ * Updates `app_settings['security.session_policy']` under strict authorization (`governance:policies:manage`),
+ * typed `I CONFIRM` confirmation, audit reason, and before/after audit logging.
+ * Note: Database-level trigger `trg_protect_critical_app_settings` protects this row from
+ * runtime roles on live PostgreSQL until an owner-approved change mechanism is applied.
+ */
+export async function updateSessionPolicy(
+  db: AppDb,
+  actor: ActorContext,
+  input: UpdateSessionPolicyInput,
+): Promise<{ policy: EffectiveSessionPolicy }> {
+  await requirePermission(db, actor, 'governance:policies:manage');
+  assertCriticalConfirmation(input.confirmationPhrase);
+
+  const parsed = UpdateSessionPolicyInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError({
+      code: 'VALIDATION_ERROR',
+      message: parsed.error.issues[0]?.message ?? 'Invalid session policy configuration.',
+      statusCode: 400,
+    });
+  }
+
+  const before = await getEffectiveSessionPolicy(db);
+  const nextConfig: SessionPolicyConfig = {
+    inactivityTimeoutMinutes: parsed.data.inactivityTimeoutMinutes,
+    absoluteExpiryHours: parsed.data.absoluteExpiryHours,
+    routineFreshAuthWindowMinutes: parsed.data.routineFreshAuthWindowMinutes,
+    criticalFreshAuthWindowMinutes: parsed.data.criticalFreshAuthWindowMinutes,
+    totpMaxFailedAttempts: parsed.data.totpMaxFailedAttempts,
+    totpLockoutMinutes: parsed.data.totpLockoutMinutes,
+  };
+
+  try {
+    await db
+      .insert(appSettings)
+      .values({
+        key: 'security.session_policy',
+        valueJson: {
+          ...nextConfig,
+          // Keep legacy field aligned with the stricter critical window.
+          freshAuthWindowMinutes: nextConfig.criticalFreshAuthWindowMinutes,
+        },
+        description:
+          'Server-enforced session expiry and tiered re-authentication windows (D-30, D-35).',
+        isProtected: true,
+        updatedByUserId: actor.userId,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: {
+          valueJson: {
+            ...nextConfig,
+            freshAuthWindowMinutes: nextConfig.criticalFreshAuthWindowMinutes,
+          },
+          updatedByUserId: actor.userId,
+          updatedAt: new Date(),
+        },
+      });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.includes('Protected setting')) {
+      throw new AppError({
+        code: 'FORBIDDEN',
+        message:
+          'Session policy is locked against runtime edits by database protection. Apply an owner-approved database update to modify it.',
+        statusCode: 403,
+      });
+    }
+    throw err;
+  }
+
+  const after = toEffectivePolicy(nextConfig);
+  await recordAuditEvent(db, {
+    actorId: actor.userId,
+    actorRole: actor.role,
+    category: 'security',
+    action: 'security.session_policy_updated',
+    outcome: 'success',
+    entityType: 'app_setting',
+    entityId: 'security.session_policy',
+    before: {
+      inactivityTimeoutMinutes: before.inactivityTimeoutMinutes,
+      absoluteExpiryHours: before.absoluteExpiryHours,
+      routineFreshAuthWindowMinutes: before.routineFreshAuthWindowMinutes,
+      criticalFreshAuthWindowMinutes: before.criticalFreshAuthWindowMinutes,
+      totpMaxFailedAttempts: before.totpMaxFailedAttempts,
+      totpLockoutMinutes: before.totpLockoutMinutes,
+    },
+    after: nextConfig,
+    metadata: { reason: parsed.data.reason },
+  });
+
+  return { policy: after };
+}
+
+export function isSessionFreshForTier(guard: SessionGuardResult, tier: ReauthTier): boolean {
+  if (guard.status !== 'ok') return false;
+  if (tier === 'routine') {
+    return Boolean(guard.isRoutineFresh);
+  }
+  return Boolean(guard.isCriticalFresh);
+}
+
+export function isSessionFreshForOperation(
+  guard: SessionGuardResult,
+  operationKey: string,
+): boolean {
+  return isSessionFreshForTier(guard, getRequiredReauthTier(operationKey));
+}
+
 export interface SessionGuardResult {
   status:
     | 'ok'
@@ -75,7 +264,15 @@ export interface SessionGuardResult {
   name?: string;
   roles?: string[];
   permissions?: Set<PermissionKey>;
+  /** Fail-closed alias — strictly equals `isCriticalFresh` (5-minute default). */
   isFresh?: boolean;
+  /** Valid for routine sensitive operations only (40-minute default). */
+  isRoutineFresh?: boolean;
+  /** Valid for critical governance, director privilege & policy operations (5-minute default). */
+  isCriticalFresh?: boolean;
+  routineFreshUntil?: Date | null;
+  criticalFreshUntil?: Date | null;
+  policy?: EffectiveSessionPolicy;
   twoFactorEnabled?: boolean;
 }
 
@@ -89,12 +286,13 @@ export async function createServerSession(
     nowMs?: number;
   } = {},
 ): Promise<{ sessionId: string; rawToken: string; expiresAt: Date }> {
+  const policy = await getEffectiveSessionPolicy(db);
   const nowMs = options.nowMs ?? Date.now();
   const now = new Date(nowMs);
   const rawToken = generateOpaqueToken(32);
   const tokenHash = sha256Hex(rawToken);
   const sessionId = `ses_${crypto.randomUUID().replace(/-/g, '')}`;
-  const expiresAt = new Date(nowMs + SESSION_POLICY.absoluteExpiryMs);
+  const expiresAt = new Date(nowMs + policy.absoluteExpiryMs);
 
   await db.insert(sessions).values({
     id: sessionId,
@@ -105,7 +303,7 @@ export async function createServerSession(
     userAgent: options.userAgent?.slice(0, 240) ?? null,
     mfaVerifiedAt: options.mfaVerified ? now : null,
     lastActiveAt: now,
-    freshUntil: options.mfaVerified ? new Date(nowMs + SESSION_POLICY.freshAuthWindowMs) : null,
+    freshUntil: options.mfaVerified ? new Date(nowMs + policy.routineFreshAuthWindowMs) : null,
   });
 
   return { sessionId, rawToken, expiresAt };
@@ -154,13 +352,16 @@ export async function evaluateAdminSession(
     return { status: 'not_allowlisted' };
   }
 
-  // Server-enforced 15-minute inactivity lock (background refreshes must pass touchActivity: false).
+  const policy = await getEffectiveSessionPolicy(db);
+
+  // Server-enforced inactivity lock (background refreshes must pass touchActivity: false).
+  // Locking explicitly clears cached re-authentication (`freshUntil = null`).
   const inactiveMs = nowMs - ses.lastActiveAt.getTime();
-  if (ses.lockedAt || inactiveMs > SESSION_POLICY.inactivityTimeoutMs) {
-    if (!ses.lockedAt) {
+  if (ses.lockedAt || inactiveMs > policy.inactivityTimeoutMs) {
+    if (!ses.lockedAt || ses.freshUntil !== null) {
       await db
         .update(sessions)
-        .set({ lockedAt: now, updatedAt: now })
+        .set({ lockedAt: ses.lockedAt ?? now, freshUntil: null, updatedAt: now })
         .where(eq(sessions.id, ses.id));
     }
     return {
@@ -169,6 +370,12 @@ export async function evaluateAdminSession(
       userId: user.id,
       email: user.email,
       name: user.name,
+      isFresh: false,
+      isRoutineFresh: false,
+      isCriticalFresh: false,
+      routineFreshUntil: null,
+      criticalFreshUntil: null,
+      policy,
       twoFactorEnabled: user.twoFactorEnabled,
     };
   }
@@ -211,7 +418,17 @@ export async function evaluateAdminSession(
     await db.update(users).set({ lastActivityAt: now }).where(eq(users.id, user.id));
   }
 
-  const isFresh = Boolean(ses.freshUntil && ses.freshUntil.getTime() > nowMs);
+  const baseMs = ses.mfaVerifiedAt.getTime();
+  const capMs = ses.freshUntil?.getTime() ?? 0;
+  const hasFreshAnchor = Boolean(ses.freshUntil && !ses.lockedAt);
+  const criticalExpiryMs = hasFreshAnchor
+    ? Math.min(capMs, baseMs + policy.criticalFreshAuthWindowMs)
+    : 0;
+  const routineExpiryMs = hasFreshAnchor
+    ? Math.min(capMs, baseMs + policy.routineFreshAuthWindowMs)
+    : 0;
+  const isCriticalFresh = hasFreshAnchor && nowMs < criticalExpiryMs;
+  const isRoutineFresh = hasFreshAnchor && nowMs < routineExpiryMs;
 
   return {
     status: 'ok',
@@ -221,7 +438,13 @@ export async function evaluateAdminSession(
     name: user.name,
     roles: rolesList,
     permissions: perms,
-    isFresh,
+    // Fail-closed default alias equals the stricter critical window (5-minute default).
+    isFresh: isCriticalFresh,
+    isRoutineFresh,
+    isCriticalFresh,
+    routineFreshUntil: hasFreshAnchor ? new Date(routineExpiryMs) : null,
+    criticalFreshUntil: hasFreshAnchor ? new Date(criticalExpiryMs) : null,
+    policy,
     twoFactorEnabled: true,
   };
 }
@@ -334,7 +557,8 @@ export async function reauthenticateSession(
   userId: string,
   password: string,
   totpCode?: string,
-): Promise<{ freshUntil: Date }> {
+  nowMs?: number,
+): Promise<{ freshUntil: Date; routineFreshUntil: Date; criticalFreshUntil: Date }> {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user || user.status !== 'active') {
     throw new AppError({
@@ -375,15 +599,17 @@ export async function reauthenticateSession(
     await verifyTotpForUser(db, userId, totpCode);
   }
 
-  const now = new Date();
-  const freshUntil = new Date(now.getTime() + SESSION_POLICY.freshAuthWindowMs);
+  const policy = await getEffectiveSessionPolicy(db);
+  const now = new Date(nowMs ?? Date.now());
+  const criticalFreshUntil = new Date(now.getTime() + policy.criticalFreshAuthWindowMs);
+  const routineFreshUntil = new Date(now.getTime() + policy.routineFreshAuthWindowMs);
   await db
     .update(sessions)
     .set({
       lockedAt: null,
       lastActiveAt: now,
       mfaVerifiedAt: user.twoFactorEnabled ? now : null,
-      freshUntil,
+      freshUntil: routineFreshUntil,
       updatedAt: now,
     })
     .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
@@ -400,9 +626,13 @@ export async function reauthenticateSession(
     outcome: 'success',
     entityType: 'session',
     entityId: sessionId,
+    metadata: {
+      routineWindowMinutes: policy.routineFreshAuthWindowMinutes,
+      criticalWindowMinutes: policy.criticalFreshAuthWindowMinutes,
+    },
   });
 
-  return { freshUntil };
+  return { freshUntil: criticalFreshUntil, routineFreshUntil, criticalFreshUntil };
 }
 
 export async function beginTotpEnrollment(
@@ -470,6 +700,7 @@ export async function finalizeTotpEnrollment(
   const encKey = getEncryptionKey();
   const now = new Date();
 
+  const policy = await getEffectiveSessionPolicy(db);
   await db.transaction(async (tx) => {
     await tx
       .update(twoFactor)
@@ -502,7 +733,7 @@ export async function finalizeTotpEnrollment(
         mfaVerifiedAt: now,
         lockedAt: null,
         lastActiveAt: now,
-        freshUntil: new Date(now.getTime() + SESSION_POLICY.freshAuthWindowMs),
+        freshUntil: new Date(now.getTime() + policy.routineFreshAuthWindowMs),
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));
@@ -549,12 +780,11 @@ export async function verifyTotpForUser(
     lastUsedStep: record.lastUsedTotpStep,
   });
 
+  const policy = await getEffectiveSessionPolicy(db);
   if (!check.valid || check.matchedStep === null) {
     const nextFailures = record.failedVerificationCount + 1;
     const lockedUntil =
-      nextFailures >= SESSION_POLICY.totpMaxFailedAttempts
-        ? new Date(nowMs + SESSION_POLICY.totpLockoutMs)
-        : null;
+      nextFailures >= policy.totpMaxFailedAttempts ? new Date(nowMs + policy.totpLockoutMs) : null;
     await db
       .update(twoFactor)
       .set({
@@ -649,13 +879,14 @@ export async function completeMfaChallenge(
     });
   }
 
+  const policy = await getEffectiveSessionPolicy(db);
   await db
     .update(sessions)
     .set({
       mfaVerifiedAt: now,
       lockedAt: null,
       lastActiveAt: now,
-      freshUntil: new Date(now.getTime() + SESSION_POLICY.freshAuthWindowMs),
+      freshUntil: new Date(now.getTime() + policy.routineFreshAuthWindowMs),
       updatedAt: now,
     })
     .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));

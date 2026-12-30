@@ -11,6 +11,12 @@ import { EmptyState, NoticeBanner, PageHeader, ResponsiveTable, SectionCard } fr
 export interface AccessData {
   currentUserId: string;
   isFresh: boolean;
+  isRoutineFresh: boolean;
+  isCriticalFresh: boolean;
+  freshAuthPolicy: {
+    routineMinutes: number;
+    criticalMinutes: number;
+  };
   isProduction: boolean;
   capabilities: {
     canReadAllowlist: boolean;
@@ -58,6 +64,7 @@ interface PendingCritical {
   confirmLabel: string;
   requireReason?: boolean;
   needsReauth?: boolean;
+  reauthWindowLabel?: string;
   body: Record<string, unknown>;
 }
 
@@ -263,11 +270,16 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                     });
                     return;
                   }
+                  const isPrivileged =
+                    allowRole === 'director' || allowRole === 'super_administrator';
                   setCritical({
                     title: 'Authorize Allowlist Email',
                     description: `Add ${allowEmail.trim().toLowerCase()} with role "${formatRoleLabel(allowRole)}" to the server-side allowlist.`,
                     confirmLabel: 'Authorize email',
-                    needsReauth: !data.isFresh,
+                    needsReauth: isPrivileged ? !data.isCriticalFresh : !data.isRoutineFresh,
+                    reauthWindowLabel: isPrivileged
+                      ? `${data.freshAuthPolicy.criticalMinutes}-minute critical window`
+                      : `${data.freshAuthPolicy.routineMinutes}-minute routine window`,
                     body: { action: 'add_allowlist', email: allowEmail, roleKey: allowRole },
                   });
                 }}
@@ -450,19 +462,27 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                           {row.status === 'allowed' ? (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const isPrivileged =
+                                  row.roleKey === 'director' ||
+                                  row.roleKey === 'super_administrator';
                                 setCritical({
                                   title: 'Revoke Allowlist Email',
                                   description: `Revoke ${row.email} and purge any active sessions and pending invitations.`,
                                   confirmLabel: 'Revoke access',
-                                  needsReauth: !data.isFresh,
+                                  needsReauth: isPrivileged
+                                    ? !data.isCriticalFresh
+                                    : !data.isRoutineFresh,
+                                  reauthWindowLabel: isPrivileged
+                                    ? `${data.freshAuthPolicy.criticalMinutes}-minute critical window`
+                                    : `${data.freshAuthPolicy.routineMinutes}-minute routine window`,
                                   body: {
                                     action: 'revoke_allowlist',
                                     email: row.email,
                                     roleKey: row.roleKey,
                                   },
-                                })
-                              }
+                                });
+                              }}
                               className="font-semibold text-pine underline underline-offset-4 hover:text-sage"
                             >
                               Revoke
@@ -470,19 +490,27 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                           ) : (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const isPrivileged =
+                                  row.roleKey === 'director' ||
+                                  row.roleKey === 'super_administrator';
                                 setCritical({
                                   title: 'Restore Allowlist Email',
                                   description: `Restore ${row.email} (${formatRoleLabel(row.roleKey)}) on the server-side allowlist.`,
                                   confirmLabel: 'Restore access',
-                                  needsReauth: !data.isFresh,
+                                  needsReauth: isPrivileged
+                                    ? !data.isCriticalFresh
+                                    : !data.isRoutineFresh,
+                                  reauthWindowLabel: isPrivileged
+                                    ? `${data.freshAuthPolicy.criticalMinutes}-minute critical window`
+                                    : `${data.freshAuthPolicy.routineMinutes}-minute routine window`,
                                   body: {
                                     action: 'add_allowlist',
                                     email: row.email,
                                     roleKey: row.roleKey,
                                   },
-                                })
-                              }
+                                });
+                              }}
                               className="font-semibold text-pine underline underline-offset-4 hover:text-sage"
                             >
                               Restore
@@ -574,7 +602,10 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                         {u.id !== data.currentUserId ? (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const isPrivileged = u.roles.some(
+                                (r) => r === 'director' || r === 'super_administrator',
+                              );
                               setCritical({
                                 title:
                                   u.status === 'active'
@@ -583,14 +614,19 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                                 description: `${u.status === 'active' ? 'Suspend' : 'Reactivate'} ${u.email}.${u.status === 'active' ? ' All active sessions will be revoked immediately.' : ''}`,
                                 confirmLabel:
                                   u.status === 'active' ? 'Suspend account' : 'Reactivate account',
-                                needsReauth: !data.isFresh,
+                                needsReauth: isPrivileged
+                                  ? !data.isCriticalFresh
+                                  : !data.isRoutineFresh,
+                                reauthWindowLabel: isPrivileged
+                                  ? `${data.freshAuthPolicy.criticalMinutes}-minute critical window`
+                                  : `${data.freshAuthPolicy.routineMinutes}-minute routine window`,
                                 body: {
                                   action: 'set_status',
                                   targetUserId: u.id,
                                   status: u.status === 'active' ? 'suspended' : 'active',
                                 },
-                              })
-                            }
+                              });
+                            }}
                             className="font-semibold text-pine underline underline-offset-4 hover:text-sage"
                           >
                             {u.status === 'active' ? 'Suspend' : 'Reactivate'}
@@ -622,7 +658,8 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                 title: 'Reassign User Role',
                 description: `Reassign ${target?.email ?? 'selected user'} to "${formatRoleLabel(reassignRole)}". Existing sessions will be terminated immediately.`,
                 confirmLabel: 'Reassign role',
-                needsReauth: !data.isFresh,
+                needsReauth: !data.isCriticalFresh,
+                reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                 body: {
                   action: 'reassign_role',
                   targetUserId: reassignUserId,
@@ -681,7 +718,8 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                 title: 'Apply Permission Override',
                 description: `Apply "${overrideEffect}" for permission "${overridePerm}" on the selected user.`,
                 confirmLabel: 'Apply override',
-                needsReauth: !data.isFresh,
+                needsReauth: !data.isCriticalFresh,
+                reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                 body: {
                   action: 'set_permission_override',
                   targetUserId: overrideUserId,
@@ -799,16 +837,24 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
                               {inv.status === 'pending' ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const isPrivileged =
+                                      inv.roleKey === 'director' ||
+                                      inv.roleKey === 'super_administrator';
                                     setCritical({
                                       title: 'Revoke Pending Invitation',
                                       description: `Invalidate the invitation token sent to ${inv.email}.`,
                                       confirmLabel: 'Revoke invitation',
                                       requireReason: false,
-                                      needsReauth: false,
+                                      needsReauth: isPrivileged
+                                        ? !data.isCriticalFresh
+                                        : !data.isRoutineFresh,
+                                      reauthWindowLabel: isPrivileged
+                                        ? `${data.freshAuthPolicy.criticalMinutes}-minute critical window`
+                                        : `${data.freshAuthPolicy.routineMinutes}-minute routine window`,
                                       body: { action: 'revoke_invite', invitationId: inv.id },
-                                    })
-                                  }
+                                    });
+                                  }}
                                   className="font-semibold text-pine underline underline-offset-4 hover:text-sage"
                                 >
                                   Revoke
@@ -848,6 +894,7 @@ export function AccessView({ initialData }: { initialData: AccessData }) {
         confirmLabel={critical?.confirmLabel}
         requireReason={critical?.requireReason ?? true}
         needsReauth={Boolean(critical?.needsReauth)}
+        reauthWindowLabel={critical?.reauthWindowLabel}
         onCancel={() => setCritical(null)}
         onConfirm={async ({ confirmationPhrase, reason }) => {
           if (!critical) return;

@@ -10,7 +10,14 @@ export interface VerifiedAdminSession {
   name: string;
   roles: string[];
   permissions: PermissionKey[];
+  /** Fail-closed alias equal to `isCriticalFresh` (5-minute default). */
   isFresh: boolean;
+  isRoutineFresh: boolean;
+  isCriticalFresh: boolean;
+  freshAuthPolicy: {
+    routineMinutes: number;
+    criticalMinutes: number;
+  };
   unreadCount: number;
 }
 
@@ -50,7 +57,13 @@ export async function requireAdminPage(
     name: guard.name ?? guard.email,
     roles: guard.roles ?? [],
     permissions: perms,
-    isFresh: Boolean(guard.isFresh),
+    isFresh: Boolean(guard.isCriticalFresh),
+    isRoutineFresh: Boolean(guard.isRoutineFresh),
+    isCriticalFresh: Boolean(guard.isCriticalFresh),
+    freshAuthPolicy: {
+      routineMinutes: guard.policy?.routineFreshAuthWindowMinutes ?? 40,
+      criticalMinutes: guard.policy?.criticalFreshAuthWindowMinutes ?? 5,
+    },
     unreadCount: inbox.unreadCount,
   };
 }

@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
@@ -172,7 +172,13 @@ export async function GET(req: NextRequest) {
 
     return apiOk({
       currentUserId: actor.userId,
-      isFresh: Boolean(guard.isFresh),
+      isFresh: Boolean(guard.isCriticalFresh),
+      isRoutineFresh: Boolean(guard.isRoutineFresh),
+      isCriticalFresh: Boolean(guard.isCriticalFresh),
+      freshAuthPolicy: {
+        routineMinutes: guard.policy?.routineFreshAuthWindowMinutes ?? 40,
+        criticalMinutes: guard.policy?.criticalFreshAuthWindowMinutes ?? 5,
+      },
       isProduction: runtime.appEnv === 'production',
       capabilities: {
         canReadAllowlist,
@@ -209,9 +215,24 @@ export async function POST(req: NextRequest) {
     const runtime = getAdminRuntimeEnv();
 
     if (input.action === 'add_allowlist' || input.action === 'revoke_allowlist') {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      const [existingAllow] = await db
+        .select({ roleKey: emailAllowlist.roleKey })
+        .from(emailAllowlist)
+        .where(eq(emailAllowlist.email, normalizedEmail))
+        .limit(1);
+      const touchesPrivilegedRole =
+        input.roleKey === 'director' ||
+        input.roleKey === 'super_administrator' ||
+        existingAllow?.roleKey === 'director' ||
+        existingAllow?.roleKey === 'super_administrator';
       await requireApiAuth(req, {
         permission: 'access:allowlist:manage',
-        requireFresh: true,
+        operationKey: touchesPrivilegedRole
+          ? 'access.allowlist.director'
+          : input.action === 'add_allowlist'
+            ? 'access.allowlist.add_non_director'
+            : 'access.allowlist.revoke_non_director',
       });
       const res = await upsertAllowlistEntry(
         db,
@@ -226,6 +247,26 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'create_invite' || input.action === 'reissue_invite') {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      const [allowRow] = await db
+        .select({ roleKey: emailAllowlist.roleKey })
+        .from(emailAllowlist)
+        .where(eq(emailAllowlist.email, normalizedEmail))
+        .limit(1);
+      const requestedRole = input.action === 'create_invite' ? input.roleKey : undefined;
+      const isPrivilegedInvite =
+        allowRow?.roleKey === 'director' ||
+        allowRow?.roleKey === 'super_administrator' ||
+        requestedRole === 'director' ||
+        requestedRole === 'super_administrator';
+      await requireApiAuth(req, {
+        permission: 'access:invitations:manage',
+        operationKey: isPrivilegedInvite
+          ? 'access.allowlist.director'
+          : input.action === 'create_invite'
+            ? 'access.invitation.create'
+            : 'access.invitation.reissue',
+      });
       const res = await createInvitation(
         db,
         actor,
@@ -254,14 +295,34 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'revoke_invite') {
+      const [invRow] = await db
+        .select({ roleKey: invitations.roleKey })
+        .from(invitations)
+        .where(eq(invitations.id, input.invitationId))
+        .limit(1);
+      const isPrivilegedInvite =
+        !invRow || invRow.roleKey === 'director' || invRow.roleKey === 'super_administrator';
+      await requireApiAuth(req, {
+        permission: 'access:invitations:manage',
+        operationKey: isPrivilegedInvite ? 'access.allowlist.director' : 'access.invitation.revoke',
+      });
       await revokeInvitation(db, actor, input.invitationId, input.confirmationPhrase);
       return apiOk({ revoked: true });
     }
 
     if (input.action === 'set_status') {
+      const targetRoles = await db
+        .select({ roleKey: userRoles.roleKey })
+        .from(userRoles)
+        .where(eq(userRoles.userId, input.targetUserId));
+      const isPrivilegedTarget = targetRoles.some(
+        (r) => r.roleKey === 'director' || r.roleKey === 'super_administrator',
+      );
       await requireApiAuth(req, {
         permission: 'access:users:suspend',
-        requireFresh: true,
+        operationKey: isPrivilegedTarget
+          ? 'access.user.set_status_privileged'
+          : 'access.user.set_status_non_privileged',
       });
       await setUserAccountStatus(
         db,
@@ -277,7 +338,7 @@ export async function POST(req: NextRequest) {
     if (input.action === 'reassign_role') {
       await requireApiAuth(req, {
         permission: 'access:roles:manage',
-        requireFresh: true,
+        operationKey: 'access.role.reassign',
       });
       const res = await reassignUserRole(
         db,
@@ -293,7 +354,7 @@ export async function POST(req: NextRequest) {
     if (input.action === 'set_permission_override') {
       await requireApiAuth(req, {
         permission: 'access:roles:manage',
-        requireFresh: true,
+        operationKey: 'access.permission.override',
       });
       await setUserPermissionOverride(
         db,

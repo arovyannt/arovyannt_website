@@ -1,4 +1,4 @@
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
@@ -22,7 +22,7 @@ import {
   ToggleGovernancePolicySchema,
   UpdateGovernancePolicyThresholdSchema,
 } from '@arovyannt/contracts';
-import { getAdminRuntimeEnv, governancePolicies } from '@arovyannt/db';
+import { approvalRequests, getAdminRuntimeEnv, governancePolicies } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
 import { apiError, apiOk, requireApiAuth } from '../../../../lib/admin-context';
 
@@ -72,7 +72,13 @@ export async function GET(req: NextRequest) {
 
     return apiOk({
       currentUserId: actor.userId,
-      isFresh: Boolean(guard.isFresh),
+      isFresh: Boolean(guard.isCriticalFresh),
+      isRoutineFresh: Boolean(guard.isRoutineFresh),
+      isCriticalFresh: Boolean(guard.isCriticalFresh),
+      freshAuthPolicy: {
+        routineMinutes: guard.policy?.routineFreshAuthWindowMinutes ?? 40,
+        criticalMinutes: guard.policy?.criticalFreshAuthWindowMinutes ?? 5,
+      },
       isProduction: runtime.appEnv === 'production',
       activeDirectorCount: activeDirectors.length,
       canCreateRequests: perms.has('governance:requests:create'),
@@ -143,6 +149,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'execute') {
+      const [reqRow] = await db
+        .select({ quorumRequired: approvalRequests.quorumRequired })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, input.requestId))
+        .limit(1);
+      const isCriticalExec = !reqRow || reqRow.quorumRequired >= 2;
+      await requireApiAuth(req, {
+        permission: 'governance:requests:execute',
+        operationKey: isCriticalExec
+          ? 'governance.request.execute_critical'
+          : 'governance.request.execute_routine',
+      });
       const res = await executeApprovedRequest(
         db,
         actor,
@@ -155,7 +173,7 @@ export async function POST(req: NextRequest) {
     if (input.action === 'toggle_policy') {
       await requireApiAuth(req, {
         permission: 'governance:policies:manage',
-        requireFresh: true,
+        operationKey: 'governance.policy.toggle',
       });
       const res = await toggleGovernancePolicy(db, actor, {
         policyKey: input.policyKey,
@@ -169,7 +187,7 @@ export async function POST(req: NextRequest) {
     if (input.action === 'update_threshold') {
       await requireApiAuth(req, {
         permission: 'governance:policies:manage',
-        requireFresh: true,
+        operationKey: 'governance.policy.threshold_update',
       });
       const res = await updateGovernancePolicyThreshold(db, actor, {
         policyKey: input.policyKey,
@@ -185,7 +203,7 @@ export async function POST(req: NextRequest) {
     if (input.action === 'set_mode') {
       await requireApiAuth(req, {
         permission: 'governance:mode:manage',
-        requireFresh: true,
+        operationKey: 'governance.mode.change',
       });
       const res = await setOperatingMode(
         db,

@@ -1,6 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { listSessionsForUser } from '@arovyannt/auth';
-import { SESSION_POLICY } from '@arovyannt/contracts';
+import { getEffectiveSessionPolicy, listSessionsForUser } from '@arovyannt/auth';
 import { getAdminRuntimeEnv, getDb, mfaRecoveryCodes } from '@arovyannt/db';
 import { AdminShell } from '../../components/admin-shell';
 import { SecurityView } from '../../components/security-view';
@@ -15,12 +14,13 @@ export default async function SecurityPage() {
   const db = await getDb();
   const runtime = getAdminRuntimeEnv();
 
-  const [activeSessions, recoveryRow] = await Promise.all([
+  const [activeSessions, recoveryRow, policy] = await Promise.all([
     listSessionsForUser(db, session.userId),
     db
       .select({ remaining: sql<number>`count(*)::int` })
       .from(mfaRecoveryCodes)
       .where(and(eq(mfaRecoveryCodes.userId, session.userId), isNull(mfaRecoveryCodes.usedAt))),
+    getEffectiveSessionPolicy(db),
   ]);
 
   return (
@@ -29,14 +29,20 @@ export default async function SecurityPage() {
         initialData={{
           email: session.email,
           twoFactorEnabled: Boolean(guard.twoFactorEnabled),
-          isFresh: session.isFresh,
+          isFresh: session.isCriticalFresh,
+          isRoutineFresh: session.isRoutineFresh,
+          isCriticalFresh: session.isCriticalFresh,
+          canManagePolicy: session.permissions.includes('governance:policies:manage'),
           unusedRecoveryCodes: Number(recoveryRow[0]?.remaining ?? 0),
           googleConfigured: runtime.googleConfigured,
           policy: {
-            inactivityMinutes: Math.round(SESSION_POLICY.inactivityTimeoutMs / 60_000),
-            absoluteExpiryHours: Math.round(SESSION_POLICY.absoluteExpiryMs / 3_600_000),
-            freshAuthMinutes: Math.round(SESSION_POLICY.freshAuthWindowMs / 60_000),
-            totpMaxFailedAttempts: SESSION_POLICY.totpMaxFailedAttempts,
+            inactivityMinutes: policy.inactivityTimeoutMinutes,
+            absoluteExpiryHours: policy.absoluteExpiryHours,
+            routineFreshAuthMinutes: policy.routineFreshAuthWindowMinutes,
+            criticalFreshAuthMinutes: policy.criticalFreshAuthWindowMinutes,
+            freshAuthMinutes: policy.criticalFreshAuthWindowMinutes,
+            totpMaxFailedAttempts: policy.totpMaxFailedAttempts,
+            totpLockoutMinutes: policy.totpLockoutMinutes,
           },
           sessions: activeSessions.map((s) => ({
             id: s.id,

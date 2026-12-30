@@ -497,9 +497,14 @@ export async function seedDatabase(
       valueJson: {
         inactivityTimeoutMinutes: 15,
         absoluteExpiryHours: 12,
+        routineFreshAuthWindowMinutes: 40,
+        criticalFreshAuthWindowMinutes: 5,
         freshAuthWindowMinutes: 5,
+        totpMaxFailedAttempts: 5,
+        totpLockoutMinutes: 15,
       },
-      description: 'Server-enforced session expiry and re-authentication windows.',
+      description:
+        'Server-enforced session expiry and tiered re-authentication windows (D-30, D-35).',
       isProtected: true,
     })
     .onConflictDoNothing({ target: appSettings.key });

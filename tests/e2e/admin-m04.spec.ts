@@ -252,9 +252,33 @@ test.describe('M04 Admin Console end-to-end authenticated flow', () => {
     await expect(revCard.getByText('Cancelled', { exact: true })).toBeVisible();
 
     await page.goto(`${ADMIN_URL}/security`);
+    // D-35 tiered re-authentication policy values must render accurately.
+    await expect(page.getByText('Routine Sensitive Re-Auth Window')).toBeVisible();
+    await expect(page.getByText('40 minutes', { exact: true })).toBeVisible();
+    await expect(page.getByText('Critical / Director / Policy Re-Auth')).toBeVisible();
+    await expect(page.getByText('5 minutes', { exact: true })).toBeVisible();
+    await expect(page.getByText('15 minutes', { exact: true })).toBeVisible();
+    await expect(page.getByText('12 hours', { exact: true })).toBeVisible();
+    await expect(page.getByText('5 failed attempts (15 min lockout)')).toBeVisible();
+    // Verify API responses expose consistent tiered freshness metadata.
+    const secApi = await page.request.get(`${ADMIN_URL}/api/admin/security`);
+    expect(secApi.status()).toBe(200);
+    const secJson = (await secApi.json()) as {
+      data?: {
+        isRoutineFresh?: boolean;
+        isCriticalFresh?: boolean;
+        policy?: { routineFreshAuthMinutes?: number; criticalFreshAuthMinutes?: number };
+      };
+    };
+    expect(secJson.data?.isRoutineFresh).toBe(true);
+    expect(secJson.data?.isCriticalFresh).toBe(true);
+    expect(secJson.data?.policy?.routineFreshAuthMinutes).toBe(40);
+    expect(secJson.data?.policy?.criticalFreshAuthMinutes).toBe(5);
     await page.getByRole('button', { name: 'Regenerate recovery codes…' }).click();
     const dlg = page.getByRole('dialog');
     await expect(dlg).toBeVisible();
+    // Session is fresh immediately after MFA login (<5m), so inline re-auth prompt is hidden.
+    await expect(dlg.getByText(/Fresh re-authentication required/i)).toHaveCount(0);
     await expect(dlg.getByRole('button', { name: 'Regenerate codes' })).toBeDisabled();
     if (browserName === 'chromium') {
       await saveShot(page, 'admin-m04-critical-dialog-desktop.png');

@@ -22,7 +22,7 @@ sources:
   - apps/admin/src/app/session-locked/page.tsx
   - apps/admin/src/components/session-locked-form.tsx
   - apps/admin/src/app/api/auth/reauth/google/route.ts
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 keywords:
   - sessions
   - inactivity lock
@@ -36,17 +36,21 @@ keywords:
 
 All session checks run server-side against PostgreSQL (`sessions` table stores SHA-256 hashes of opaque session tokens — never raw cookie values).
 
-## Approved Session Policy Defaults
+## Approved Session Policy Defaults (`D-30` & `D-35`)
 
-The following policy values were formally approved by the project owner on **29 December 2026** (`D-30`):
+The following policy values were approved by the project owner (**29 December 2026**, `D-30`; refined **30 December 2026**, `D-35`):
 
-- **Inactivity Lock:** 15 minutes (background polls do not extend activity).
+- **Inactivity Lock:** 15 minutes (background polls do not extend activity). Locking immediately clears cached re-authentication (`freshUntil = null`).
 - **Absolute Session Expiry:** 12 hours.
-- **Fresh Re-Authentication Window:** 5 minutes (required for critical access, role, policy, threshold, mode, and recovery-code regeneration actions).
-- **TOTP Failed-Attempt Threshold:** 5 attempts → 15-minute MFA lockout.
+- **Tiered Fresh Re-Authentication Windows (`D-35`):**
+  - **Routine sensitive operations — 40 minutes:** Non-director allowlist add/revoke/restore, non-director invitations (create/reissue/revoke), non-privileged account suspension/reactivation, and routine approved request execution (`quorumRequired < 2`).
+  - **Critical operations — 5 minutes:** Director or Super Administrator allowlist/invitation/suspension changes, **any** role reassignment or per-user permission override, governance policy toggles, approval threshold updates, operating mode changes, critical request execution (`quorumRequired >= 2`), MFA recovery code regeneration, and session policy updates.
+  - **Fail-closed default:** Any unclassified or unknown operation strictly defaults to the **5-minute critical window**. Routine freshness can never bypass critical freshness requirements.
+- **TOTP Failed-Attempt Threshold:** 5 attempts → 15-minute MFA lockout (unchanged).
 - **Registration & MFA:** Mandatory invitation-only registration and mandatory application-level MFA.
+- **Invalidation rule:** Session locking, logout, session revocation, account suspension, and privilege changes immediately invalidate cached re-authentication authorisation.
 
-Future changes to these policy values must go through authorized configuration, validation, governance approval, and audit logging. Unrestricted database-level or application-level bypasses are prohibited. Director MFA-loss and quorum deadlock recovery procedures remain pending separate owner approval.
+Policy values are validated through `SessionPolicyConfigSchema` and stored in `app_settings['security.session_policy']`. Live runtime edits to that row remain blocked on PostgreSQL by `trg_protect_critical_app_settings` (owner role required) until an owner-approved change mechanism is authorized. Director MFA-loss and quorum deadlock recovery procedures remain pending separate owner approval.
 
 ## Session Lock & Identity-Bound Re-Authentication
 

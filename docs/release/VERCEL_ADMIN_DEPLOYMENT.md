@@ -28,21 +28,21 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 3. ~~Seed reference data (`5` roles, `23` permissions, `61` mappings, `10` policies, `environment.identity = 'preview'`, **0 users/allowlist**)~~ (**Done 29 Dec 2026**).
 4. ~~Provision **7 fresh synthetic accounts** (`director-p1..3`, `superadmin-p`, `admin-p`, `content-p`, `viewer-p`) via `apps/admin/scripts/provision-synthetic-preview.ts`~~ (**Done 29 Dec 2026** — `3` registered/eligible directors, **`0` MFA-ready**, `initial_delivery` mode preserved, `0` emails sent; unique passwords stored strictly in gitignored `0600` `apps/admin/.env.preview-accounts.local`).
 
-| Variable                 | Scope       | Preview Value / Notes                                                                                                       |
-| ------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `APP_ENV`                | Server-only | `preview`                                                                                                                   |
-| `EXPECTED_DB_ENV_MARKER` | Server-only | `preview` (must match DB `environment.identity` marker)                                                                     |
-| `DB_DRIVER`              | Server-only | `pg` (`pglite` is strictly forbidden in `preview`/`staging`/`production`)                                                   |
-| `DATABASE_URL`           | Server-only | Pooled `verify-full` URL using least-privilege SQL runtime role on `preview`. **Never** use `neondb_owner` or `production`. |
-| `BETTER_AUTH_URL`        | Server-only | Exact stable HTTPS preview URL (`https://<project>.vercel.app`). Drives `Secure` cookies and auth links.                    |
-| `TRUSTED_ORIGINS`        | Server-only | Comma-separated exact HTTPS origin(s) for CSRF verification.                                                                |
-| `BETTER_AUTH_SECRET`     | Server-only | Independent secret (>= 32 chars; distinct from `development` and `production`).                                             |
-| `AUTH_ENCRYPTION_KEY`    | Server-only | Independent 32+ char key for AES-256-GCM TOTP encryption & recovery-code hashing.                                           |
-| `EMAIL_PROVIDER`         | Server-only | `resend` once live key & sender approved (`local_test` is blocked in `production`).                                         |
-| `RESEND_API_KEY`         | Server-only | Sending-only API key (never committed).                                                                                     |
-| `EMAIL_FROM`             | Server-only | Verified sender address, or `onboarding@resend.dev` strictly for restricted owner-inbox testing.                            |
-| `GOOGLE_CLIENT_ID`       | Server-only | Company Google Cloud OAuth Web client ID.                                                                                   |
-| `GOOGLE_CLIENT_SECRET`   | Server-only | Company Google Cloud OAuth Web client secret.                                                                               |
+| Variable                 | Scope       | Preview Value / Notes                                                                                                        |
+| ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`                | Server-only | `preview`                                                                                                                    |
+| `EXPECTED_DB_ENV_MARKER` | Server-only | `preview` (must match DB `environment.identity` marker)                                                                      |
+| `DB_DRIVER`              | Server-only | `pg` (`pglite` is strictly forbidden in `preview`/`staging`/`production`)                                                    |
+| `DATABASE_URL`           | Server-only | Pooled `verify-full` URL using least-privilege SQL runtime role on `preview`. **Never** use `neondb_owner` or `production`.  |
+| `BETTER_AUTH_URL`        | Server-only | Exact stable HTTPS preview URL (`https://<project>.vercel.app`). Drives `Secure` cookies and auth links.                     |
+| `TRUSTED_ORIGINS`        | Server-only | Comma-separated exact HTTPS origin(s) for CSRF verification.                                                                 |
+| `BETTER_AUTH_SECRET`     | Server-only | Independent secret (>= 32 chars; distinct from `development` and `production`).                                              |
+| `AUTH_ENCRYPTION_KEY`    | Server-only | Independent 32+ char key for AES-256-GCM TOTP encryption & recovery-code hashing.                                            |
+| `EMAIL_PROVIDER`         | Server-only | `resend` once live key & sender approved (`local_test` is blocked in `production`).                                          |
+| `RESEND_API_KEY`         | Server-only | Sending-only API key (never committed).                                                                                      |
+| `EMAIL_FROM`             | Server-only | `AROVYANNT Security <security@notify.arovyannt.in>` (verified Resend subdomain `notify.arovyannt.in`, Tokyo region; `D-35`). |
+| `GOOGLE_CLIENT_ID`       | Server-only | Company Google Cloud OAuth Web client ID.                                                                                    |
+| `GOOGLE_CLIENT_SECRET`   | Server-only | Company Google Cloud OAuth Web client secret.                                                                                |
 
 **Preview Google OAuth Callback URI (register in Google Cloud Console before Batch C live test):**
 
@@ -83,7 +83,7 @@ Bind **only** isolated non-production **`preview`** Neon credentials (`br-icy-sn
 6. **Create separate Vercel Admin project (`arovyannt-admin-preview`):** Root directory `apps/admin`, shared source files enabled, independent of `apps/web`.
 7. **Configure Preview-only environment variables & unique secrets:** Set all variables in Section 2 with fresh 32+ char `BETTER_AUTH_SECRET` and `AUTH_ENCRYPTION_KEY`, `APP_ENV=preview`, `EXPECTED_DB_ENV_MARKER=preview`, and `preview` runtime `DATABASE_URL` (no `DATABASE_MIGRATION_URL`, no `production` URL).
 8. **Configure Google OAuth hosted callback:** Register `https://<project>.vercel.app` (JS origin) and `https://<project>.vercel.app/api/auth/callback/google` (redirect URI) in the company Google Cloud OAuth client.
-9. **Configure Resend hosted URL:** Keep `EMAIL_PROVIDER=resend` and `BETTER_AUTH_URL=https://<project>.vercel.app` so generated invite/reset links target the hosted preview; acknowledge `onboarding@resend.dev` restriction until DNS domain verification is authorized.
+9. **Configure Resend hosted URL:** Keep `EMAIL_PROVIDER=resend`, separate Preview domain-restricted sending-only API key, `EMAIL_FROM="AROVYANNT Security <security@notify.arovyannt.in>"`, and `BETTER_AUTH_URL=https://<project>.vercel.app`. Old Resend API key is revoked; hosted Preview email verification and spam/inbox-placement reassessment (post-HTTPS) remain pending (`D-35`). Website domain (`arovyannt.in`) integration remains prohibited during development.
 10. **Verify Deployment Access Protection & plan eligibility:** Confirm Vercel commercial-use eligibility and enable Vercel Authentication / Password Protection **before** sharing the preview URL — **never expose an unprotected Admin deployment**. (If Hobby cannot provide required protection or commercial eligibility, upgrade to Pro or select an alternative host such as Railway/Render/Fly/Cloudflare-compatible Docker host before deploying.)
 11. **Automated hosted regression:** Run smoke checks (`/api/health`, `noindex` headers, unauth redirects, branded OAuth error redirect, CSP header omitting `'unsafe-eval'`).
 12. **Consolidated owner acceptance (Batch C):** Complete the concise business-journey checklist below with synthetic accounts (incl. correct-identity Google session unlock, live password reset completion/session revocation, and 3-director routine + critical quorum + inline revision + Super Admin cancel denial).

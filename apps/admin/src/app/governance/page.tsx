@@ -34,7 +34,10 @@ export default async function GovernancePage() {
       <GovernanceView
         initialData={{
           currentUserId: session.userId,
-          isFresh: session.isFresh,
+          isFresh: session.isCriticalFresh,
+          isRoutineFresh: session.isRoutineFresh,
+          isCriticalFresh: session.isCriticalFresh,
+          freshAuthPolicy: session.freshAuthPolicy,
           isProduction: runtime.appEnv === 'production',
           activeDirectorCount: activeDirectors.length,
           canCreateRequests,

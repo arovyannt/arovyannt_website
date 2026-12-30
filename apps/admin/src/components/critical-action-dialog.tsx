@@ -18,6 +18,8 @@ export interface CriticalActionDialogProps {
   requireReason?: boolean;
   /** Prompt password + authenticator verification inside the dialog if session is not fresh. */
   needsReauth?: boolean;
+  /** Optional label distinguishing critical (5m) vs routine (40m) re-authentication windows. */
+  reauthWindowLabel?: string;
   busy?: boolean;
   errorMessage?: string | null;
   onConfirm: (payload: CriticalActionPayload) => Promise<void>;
@@ -36,6 +38,7 @@ export function CriticalActionDialog({
   confirmLabel = 'Confirm critical action',
   requireReason = true,
   needsReauth = false,
+  reauthWindowLabel,
   busy = false,
   errorMessage = null,
   onConfirm,
@@ -185,7 +188,9 @@ export function CriticalActionDialog({
           <div className="grid gap-3 rounded-sm border border-border-gold bg-alabaster p-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <p className="font-sans text-xs font-semibold uppercase tracking-wide text-pine">
-                Fresh re-authentication required
+                {reauthWindowLabel
+                  ? `Fresh re-authentication required (${reauthWindowLabel})`
+                  : 'Fresh re-authentication required'}
               </p>
             </div>
             <div className="flex flex-col gap-1">

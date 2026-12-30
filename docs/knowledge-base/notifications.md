@@ -18,7 +18,7 @@ sources:
   - packages/auth/src/notifications.ts
   - packages/auth/src/email.ts
   - apps/admin/src/components/notifications-view.tsx
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 keywords:
   - notifications
   - inbox
@@ -47,7 +47,9 @@ keywords:
 
 - **In-app inbox:** Delivered directly inside the console.
 - **Simulated delivery (local):** Used explicitly in local development when `EMAIL_PROVIDER=local_test`. Displayed as **Simulated** (not real external delivery).
-- **Resend email:** Branded HTML + plain-text adapter implemented using native `fetch` (free tier: 3,000/month, 100/day, 3 verified domains). An HTTP success from Resend is recorded accurately as **Accepted by provider** (not confirmed inbox delivery). Non-2xx responses record sanitized error details (`name` + redacted message, zero keys/emails/URLs) and display an inline warning during invitation creation. **Important test-sender restriction:** While `EMAIL_FROM` uses `onboarding@resend.dev`, Resend only allows sending to the Resend account owner's exact registered email address; sending to any other recipient returns **HTTP 403 (`validation_error`)** until a custom domain (e.g., `arovyannt.in`) is verified (confirmed on 29 December 2026 across two external `gmail.com` invitation attempts in Neon `development` — zero silent fallback occurred). Fails closed if `EMAIL_PROVIDER=resend` is set without `RESEND_API_KEY` and `EMAIL_FROM` (no silent fallback to simulated delivery). Open/click tracking should be disabled at the Resend domain level so auth links are not rewritten. Verified `delivered`/`bounced` webhooks require a hosted endpoint and are deferred beyond Batch B.
+- **Resend email:** Branded HTML + plain-text adapter implemented using native `fetch` (zero extra SDK dependency). An HTTP success from Resend is recorded accurately as **Accepted by provider** (not confirmed inbox delivery). Non-2xx responses record sanitized error details (`name` + redacted message, zero keys/emails/URLs) and display an inline warning during invitation creation. Fails closed if `EMAIL_PROVIDER=resend` is set without `RESEND_API_KEY` and `EMAIL_FROM` (no silent fallback to simulated delivery).
+  - **Owner-verified domain status (`D-35`, 30 December 2026):** Subdomain **`notify.arovyannt.in`** verified in Resend (**Tokyo** region; narrow DNS exception — website domain `arovyannt.in` remains untouched). Separate domain-restricted, sending-only **Development** and **Preview** API keys created; the **new Development key** is installed in `apps/admin/.env.local` (local Admin restarted) with sender `AROVYANNT Security <security@notify.arovyannt.in>`, and the **old Resend API key has been revoked**. Delivery succeeded to two initial external Gmail recipients **and** a completely new external email recipient using the new key, with **SPF, DKIM, and DMARC passed** and **TLS 1.3** observed. No further DNS changes are required.
+  - **Open Resend follow-ups:** Emails were classified as spam — delivery succeeded, but **inbox placement remains an open deliverability concern** (exact cause unconfirmed; reassess after hosted HTTPS deployment). Hosted Preview email verification remains **unverified** (separate Preview key exists). Verified `delivered`/`bounced` webhooks require a hosted endpoint and are deferred. Open/click tracking should stay disabled at the Resend domain level so auth links are not rewritten.
 - **Telegram:** Not yet integrated (planned for Milestone 12). Customer PII and secrets are strictly rejected before external chat dispatch.
 - **Token-bearing emails** (invitations, password resets) cannot be retried from stored logs because raw tokens are never persisted. Reissue the invitation or request a fresh password reset instead.
 

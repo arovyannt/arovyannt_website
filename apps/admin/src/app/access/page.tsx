@@ -71,7 +71,10 @@ export default async function AccessPage() {
       <AccessView
         initialData={{
           currentUserId: session.userId,
-          isFresh: session.isFresh,
+          isFresh: session.isCriticalFresh,
+          isRoutineFresh: session.isRoutineFresh,
+          isCriticalFresh: session.isCriticalFresh,
+          freshAuthPolicy: session.freshAuthPolicy,
           isProduction: runtime.appEnv === 'production',
           capabilities: {
             canReadAllowlist,

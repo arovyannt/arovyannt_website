@@ -53,14 +53,19 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const { freshUntil } = await reauthenticateSession(
+    const { freshUntil, routineFreshUntil, criticalFreshUntil } = await reauthenticateSession(
       guard.db,
       guard.sessionId,
       guard.userId,
       body.password,
       body.totpCode,
     );
-    return apiOk({ unlocked: true, freshUntil: freshUntil.toISOString() });
+    return apiOk({
+      unlocked: true,
+      freshUntil: freshUntil.toISOString(),
+      routineFreshUntil: routineFreshUntil.toISOString(),
+      criticalFreshUntil: criticalFreshUntil.toISOString(),
+    });
   } catch (err) {
     return apiError(err);
   }

@@ -76,6 +76,12 @@ export interface GovernanceRequestRow {
 export interface GovernanceData {
   currentUserId: string;
   isFresh: boolean;
+  isRoutineFresh: boolean;
+  isCriticalFresh: boolean;
+  freshAuthPolicy: {
+    routineMinutes: number;
+    criticalMinutes: number;
+  };
   isProduction: boolean;
   activeDirectorCount: number;
   canCreateRequests: boolean;
@@ -119,6 +125,7 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
     confirmLabel: string;
     body: Record<string, unknown>;
     needsReauth: boolean;
+    reauthWindowLabel?: string;
   } | null>(null);
 
   async function refresh() {
@@ -303,7 +310,8 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
                   description:
                     'Switch to formal director governance mode. This transition cannot be reversed unilaterally through the console.',
                   confirmLabel: 'Enable formal mode',
-                  needsReauth: !data.isFresh,
+                  needsReauth: !data.isCriticalFresh,
+                  reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                   body: { action: 'set_mode', mode: 'formal_director_governance' },
                 })
               }
@@ -605,7 +613,8 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
                               title: 'Execute Critical Approved Request',
                               description: `Execute "${req.title}" once and record execution timestamp.`,
                               confirmLabel: 'Execute request',
-                              needsReauth: false,
+                              needsReauth: !data.isCriticalFresh,
+                              reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                               body: { action: 'execute', requestId: req.id },
                             });
                           } else {
@@ -716,7 +725,8 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
                               title: `${pol.isEnabled ? 'Disable' : 'Enable'} Policy`,
                               description: `${pol.isEnabled ? 'Disable' : 'Enable'} "${pol.label}". In formal governance mode, disabling creates a dual-approval peer request.`,
                               confirmLabel: pol.isEnabled ? 'Confirm disable' : 'Confirm enable',
-                              needsReauth: !data.isFresh,
+                              needsReauth: !data.isCriticalFresh,
+                              reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                               body: {
                                 action: 'toggle_policy',
                                 policyKey: pol.key,
@@ -820,7 +830,8 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
                                 title: 'Update Approval Threshold',
                                 description: `Set "${pol.label}" to ${formatThresholdMode(thMode)} (${formatVotingPopulation(thPopulation)}). Weakening thresholds requires peer approval in formal mode.`,
                                 confirmLabel: 'Submit threshold change',
-                                needsReauth: !data.isFresh,
+                                needsReauth: !data.isCriticalFresh,
+                                reauthWindowLabel: `${data.freshAuthPolicy.criticalMinutes}-minute critical window`,
                                 body: {
                                   action: 'update_threshold',
                                   policyKey: pol.key,
@@ -851,6 +862,7 @@ export function GovernanceView({ initialData }: { initialData: GovernanceData })
         description={critical?.description ?? ''}
         confirmLabel={critical?.confirmLabel}
         needsReauth={Boolean(critical?.needsReauth)}
+        reauthWindowLabel={critical?.reauthWindowLabel}
         onCancel={() => setCritical(null)}
         onConfirm={async ({ confirmationPhrase, reason }) => {
           if (!critical) return;

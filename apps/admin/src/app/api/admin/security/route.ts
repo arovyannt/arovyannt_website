@@ -3,12 +3,13 @@ import { type NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
   assertCriticalConfirmation,
+  getEffectiveSessionPolicy,
   listSessionsForUser,
   regenerateRecoveryCodes,
   revokeOtherSessions,
   revokeSessionById,
+  updateSessionPolicy,
 } from '@arovyannt/auth';
-import { SESSION_POLICY } from '@arovyannt/contracts';
 import { getAdminRuntimeEnv, mfaRecoveryCodes } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
 import { apiError, apiOk, clearSessionCookie, requireApiAuth } from '../../../../lib/admin-context';
@@ -27,6 +28,17 @@ const SecurityMutationSchema = z.discriminatedUnion('action', [
     action: z.literal('regenerate_recovery_codes'),
     confirmationPhrase: z.string(),
   }),
+  z.object({
+    action: z.literal('update_session_policy'),
+    inactivityTimeoutMinutes: z.number().int().min(1).max(60),
+    absoluteExpiryHours: z.number().int().min(1).max(24),
+    routineFreshAuthWindowMinutes: z.number().int().min(1).max(60),
+    criticalFreshAuthWindowMinutes: z.number().int().min(1).max(15),
+    totpMaxFailedAttempts: z.number().int().min(3).max(10),
+    totpLockoutMinutes: z.number().int().min(5).max(60),
+    confirmationPhrase: z.string(),
+    reason: z.string().trim().min(5).max(500),
+  }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -35,12 +47,13 @@ export async function GET(req: NextRequest) {
       permission: 'settings:security:manage',
     });
 
-    const [activeSessions, recoveryRow] = await Promise.all([
+    const [activeSessions, recoveryRow, policy] = await Promise.all([
       listSessionsForUser(db, actor.userId),
       db
         .select({ remaining: sql<number>`count(*)::int` })
         .from(mfaRecoveryCodes)
         .where(and(eq(mfaRecoveryCodes.userId, actor.userId), isNull(mfaRecoveryCodes.usedAt))),
+      getEffectiveSessionPolicy(db),
     ]);
 
     const runtime = getAdminRuntimeEnv();
@@ -48,14 +61,20 @@ export async function GET(req: NextRequest) {
     return apiOk({
       email: actor.email,
       twoFactorEnabled: Boolean(guard.twoFactorEnabled),
-      isFresh: Boolean(guard.isFresh),
+      isFresh: Boolean(guard.isCriticalFresh),
+      isRoutineFresh: Boolean(guard.isRoutineFresh),
+      isCriticalFresh: Boolean(guard.isCriticalFresh),
+      canManagePolicy: Boolean(guard.permissions?.has('governance:policies:manage')),
       unusedRecoveryCodes: Number(recoveryRow[0]?.remaining ?? 0),
       googleConfigured: runtime.googleConfigured,
       policy: {
-        inactivityMinutes: Math.round(SESSION_POLICY.inactivityTimeoutMs / 60_000),
-        absoluteExpiryHours: Math.round(SESSION_POLICY.absoluteExpiryMs / 3_600_000),
-        freshAuthMinutes: Math.round(SESSION_POLICY.freshAuthWindowMs / 60_000),
-        totpMaxFailedAttempts: SESSION_POLICY.totpMaxFailedAttempts,
+        inactivityMinutes: policy.inactivityTimeoutMinutes,
+        absoluteExpiryHours: policy.absoluteExpiryHours,
+        routineFreshAuthMinutes: policy.routineFreshAuthWindowMinutes,
+        criticalFreshAuthMinutes: policy.criticalFreshAuthWindowMinutes,
+        freshAuthMinutes: policy.criticalFreshAuthWindowMinutes,
+        totpMaxFailedAttempts: policy.totpMaxFailedAttempts,
+        totpLockoutMinutes: policy.totpLockoutMinutes,
       },
       sessions: activeSessions.map((s) => ({
         ...s,
@@ -104,11 +123,39 @@ export async function POST(req: NextRequest) {
     if (parsed.data.action === 'regenerate_recovery_codes') {
       await requireApiAuth(req, {
         permission: 'settings:security:manage',
-        requireFresh: true,
+        operationKey: 'security.recovery_codes.regenerate',
       });
       assertCriticalConfirmation(parsed.data.confirmationPhrase);
       const res = await regenerateRecoveryCodes(db, actor.userId);
       return apiOk({ recoveryCodes: res.recoveryCodes });
+    }
+
+    if (parsed.data.action === 'update_session_policy') {
+      await requireApiAuth(req, {
+        permission: 'governance:policies:manage',
+        operationKey: 'security.session_policy.update',
+      });
+      const res = await updateSessionPolicy(db, actor, {
+        inactivityTimeoutMinutes: parsed.data.inactivityTimeoutMinutes,
+        absoluteExpiryHours: parsed.data.absoluteExpiryHours,
+        routineFreshAuthWindowMinutes: parsed.data.routineFreshAuthWindowMinutes,
+        criticalFreshAuthWindowMinutes: parsed.data.criticalFreshAuthWindowMinutes,
+        totpMaxFailedAttempts: parsed.data.totpMaxFailedAttempts,
+        totpLockoutMinutes: parsed.data.totpLockoutMinutes,
+        confirmationPhrase: parsed.data.confirmationPhrase,
+        reason: parsed.data.reason,
+      });
+      return apiOk({
+        policy: {
+          inactivityMinutes: res.policy.inactivityTimeoutMinutes,
+          absoluteExpiryHours: res.policy.absoluteExpiryHours,
+          routineFreshAuthMinutes: res.policy.routineFreshAuthWindowMinutes,
+          criticalFreshAuthMinutes: res.policy.criticalFreshAuthWindowMinutes,
+          freshAuthMinutes: res.policy.criticalFreshAuthWindowMinutes,
+          totpMaxFailedAttempts: res.policy.totpMaxFailedAttempts,
+          totpLockoutMinutes: res.policy.totpLockoutMinutes,
+        },
+      });
     }
 
     throw new AppError({

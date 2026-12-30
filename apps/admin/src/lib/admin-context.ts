@@ -4,11 +4,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   ADMIN_SESSION_COOKIE,
   evaluateAdminSession,
+  isSessionFreshForOperation,
+  isSessionFreshForTier,
   requirePermission,
   type ActorContext,
   type SessionGuardResult,
 } from '@arovyannt/auth';
-import type { PermissionKey } from '@arovyannt/contracts';
+import { getRequiredReauthTier, type PermissionKey, type ReauthTier } from '@arovyannt/contracts';
 import { getAdminRuntimeEnv, getDb, type AppDb } from '@arovyannt/db';
 import { AppError, createCorrelationId, nowUtcIso } from '@arovyannt/utils';
 
@@ -63,7 +65,12 @@ export function clearSessionCookie(res: NextResponse): void {
 
 export async function requireApiAuth(
   req: NextRequest,
-  options: { permission?: PermissionKey; requireFresh?: boolean; touchActivity?: boolean } = {},
+  options: {
+    permission?: PermissionKey;
+    requireFresh?: boolean | ReauthTier;
+    operationKey?: string;
+    touchActivity?: boolean;
+  } = {},
 ): Promise<{ db: AppDb; actor: ActorContext; guard: SessionGuardResult }> {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     assertTrustedOrigin(req);
@@ -91,12 +98,31 @@ export async function requireApiAuth(
       statusCode: 401,
     });
   }
-  if (options.requireFresh && !guard.isFresh) {
-    throw new AppError({
-      code: 'UNAUTHORIZED',
-      message: 'Fresh re-authentication required for this operation.',
-      statusCode: 403,
-    });
+  if (options.operationKey !== undefined) {
+    const tier = getRequiredReauthTier(options.operationKey);
+    if (!isSessionFreshForOperation(guard, options.operationKey)) {
+      throw new AppError({
+        code: 'UNAUTHORIZED',
+        message:
+          tier === 'critical'
+            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
+            : 'Fresh re-authentication required for this operation.',
+        statusCode: 403,
+      });
+    }
+  } else if (options.requireFresh) {
+    // Boolean `true` and anything other than explicit `'routine'` ALWAYS enforces the stricter critical window.
+    const tier: ReauthTier = options.requireFresh === 'routine' ? 'routine' : 'critical';
+    if (!isSessionFreshForTier(guard, tier)) {
+      throw new AppError({
+        code: 'UNAUTHORIZED',
+        message:
+          tier === 'critical'
+            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
+            : 'Fresh re-authentication required for this operation.',
+        statusCode: 403,
+      });
+    }
   }
 
   const actor: ActorContext = {

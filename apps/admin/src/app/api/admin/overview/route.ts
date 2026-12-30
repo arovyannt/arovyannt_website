@@ -171,7 +171,9 @@ export async function GET(req: NextRequest) {
         name: guard.name ?? actor.email,
         roles: guard.roles ?? [],
         permissions: Array.from(perms),
-        isFresh: Boolean(guard.isFresh),
+        isFresh: Boolean(guard.isCriticalFresh),
+        isRoutineFresh: Boolean(guard.isRoutineFresh),
+        isCriticalFresh: Boolean(guard.isCriticalFresh),
         twoFactorEnabled: Boolean(guard.twoFactorEnabled),
       },
     });
