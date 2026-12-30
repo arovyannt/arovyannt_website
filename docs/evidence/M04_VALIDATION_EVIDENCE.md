@@ -1,6 +1,6 @@
 # M04 Validation Evidence
 
-Date: 2026-12-29 · Branch: `milestone-04` (committed & pushed at `0eef23c`; Batch C Neon Preview DB + 7 synthetic accounts provisioned & verified)
+Date: 2026-12-30 · Branch: `milestone-04` (committed & pushed at `b482ae0`; final delegated browser-based 3-director governance acceptance verified on hosted Preview)
 
 ## Automated Checks Run (M04 Final Development Closure)
 
@@ -215,10 +215,10 @@ Executed guarded Preview-only CLI `apps/admin/scripts/provision-synthetic-previe
 - **Hosted Chromium UI check (`/access` → `/sign-in`):** Unauthenticated navigation cleanly resolved to `/sign-in`, **`axeViolations: 0`**, Manrope exclusively, static glowing emblem (`opacity: 1`, `animationName: none`), zero app console/hydration errors (strict CSP blocked Vercel's optional `vercel.live` preview toolbar).
 - **Synthetic test fixtures created on Preview (non-director `viewer` role only):** `mfa-bench-p@test.arovyannt.invalid` and `mfa-bench-p2@test.arovyannt.invalid` (used solely for the `mfa/enroll` benchmark; zero effect on the 3-director voting population; all temporary sessions signed out). Synthetic `viewer-p`, `content-p`, `admin-p`, `director-p1`, `director-p2`, and `director-p3` TOTP secrets are saved strictly in gitignored `0600` `apps/admin/.env.preview-mfa-test.local`.
 
-### Phase D Follow-Up Fixes (Implemented & Locally Verified — Pending Commit/Deploy)
+### Phase D Follow-Up Fixes (Committed & Deployed in `b482ae0`)
 
 1. **All 4 governance transactional denial-audit rollbacks — FIXED:** `submitGovernanceDecision` (`governance.self_approval_blocked`), `reviseApprovalRequest` (`governance.revise_denied_not_requester`), `cancelApprovalRequest` (`governance.cancel_denied_not_requester`), and `executeApprovedRequest` (`governance.insufficient_approvers_blocked`) in [governance.ts](../../packages/auth/src/governance.ts) now return typed sentinels without modifying governance tables, persist their `outcome='denied'` audit records on the root `db` connection outside the transaction, and throw the identical `403`/`409` `AppError`. Audited all 16 `recordAuditEvent` sites in `governance.ts` plus every `recordAuditEvent(tx` call across `packages/auth/src/` (`lifecycle-admin.ts`, `session.ts`) — zero remaining denial-audit rollback bugs exist. Verified in `governance-audit-notifications.test.ts` with strict linear `previousEventHash` chain verification across the entire table.
-2. **Unauthenticated `HTTP 307` redirect semantics restored — FIXED:** Moved protected routes (`/`, `/access`, `/governance`, `/audit`, `/notifications`, `/security`) and `loading.tsx` into `apps/admin/src/app/(protected)/` behind `(protected)/layout.tsx` (using React `cache()`-memoized `getAdminGuardForRequest()`, zero extra unread-count query). All unauthenticated, locked, and pre-MFA requests now return strict **`HTTP 307`** → `/sign-in` (verified in Chromium & WebKit E2E with `maxRedirects: 0`), while authenticated route transitions retain branded accessible loading feedback. _(Already-authenticated RBAC redirects such as `viewer` → `/access` run inside `page.tsx` and may stream `200` + `NEXT_REDIRECT` → `/?denied=1` with zero protected data rendered.)_
+2. **Unauthenticated `HTTP 307` redirect semantics restored — FIXED:** Moved protected routes (`/`, `/access`, `/governance`, `/audit`, `/notifications`, `/security`) and `loading.tsx` into `apps/admin/src/app/(protected)/` behind `(protected)/layout.tsx` (using React `cache()`-memoized `getAdminGuardForRequest()`, zero extra unread-count query). All unauthenticated, locked, and pre-MFA requests now return strict **`HTTP 307`** → `/sign-in` (verified in Chromium & WebKit E2E with `maxRedirects: 0`, and subsequently verified live on hosted Preview `b482ae0`), while authenticated route transitions retain branded accessible loading feedback. _(Already-authenticated RBAC redirects such as `viewer` → `/access` run inside `page.tsx` and may stream `200` + `NEXT_REDIRECT` → `/?denied=1` with zero protected data rendered.)_
 3. **Redundant `requireApiAuth` in notification email retry — FIXED:** `POST /api/admin/notifications` (`retry_email`) now reuses `assertGuardAccess(db, guard, actor, { permission: 'notifications:manage' })` instead of re-running the full session DB waterfall.
 4. **Live Resend sends not repeated:** Bogus invite acceptance was verified (`401`); email deliverability findings below remain a **tracked pre-production concern** (zero DNS, email config, or infrastructure changes made).
 5. **Owner-confirmed live acceptance (`AC-14`, `AC-29`, `AC-40`, 2026-12-30):**
@@ -226,7 +226,64 @@ Executed guarded Preview-only CLI `apps/admin/scripts/provision-synthetic-previe
    - **`AC-29`:** Owner explicitly confirmed successful **same-identity Google session-lock unlock** clearing into mandatory MFA on hosted Preview (`PASS`, zero personal emails/tokens/screenshots recorded).
    - **`AC-40`:** Owner explicitly confirmed successful **live password reset completion with old-session revocation** (`PASS`, zero reset tokens/personal emails/screenshots recorded).
    - **Positive email delivery observation:** The live **password reset email landed directly in Gmail Inbox** (verified positive delivery observation — **does NOT resolve** the broader open spam-placement concern observed on earlier invitation emails across independent recipients).
-6. **Local validation after follow-up fixes:** `format:check` **PASS**, `lint` **PASS** (`0` errors/warnings), `typecheck` **PASS** (root + `web` + `admin`), `npm test` **PASS** (`16/16` files, **`42/42` tests** in `7.99s`), `check:kb` **PASS** (`14/14` docs, `0` errors), `check:secrets` **PASS** (`248` files, `0` findings), `git diff --check` **PASS**, isolated `build:e2e` **PASS** (`web` `4` / `admin` `30` routes), client-bundle scan **PASS**, Playwright **Chromium `13/13`** (`27.3s`) and **WebKit `13/13`** (`30.9s`). Not yet redeployed to hosted Preview.
+6. **Local validation after follow-up fixes (`b482ae0`):** `format:check` **PASS**, `lint` **PASS** (`0` errors/warnings), `typecheck` **PASS** (root + `web` + `admin`), `npm test` **PASS** (`16/16` files, **`42/42` tests** in `7.99s`), `check:kb` **PASS** (`14/14` docs, `0` errors), `check:secrets` **PASS** (`248` files, `0` findings), `git diff --check` **PASS**, isolated `build:e2e` **PASS** (`web` `4` / `admin` `30` routes), client-bundle scan **PASS**, Playwright **Chromium `13/13`** (`27.3s`) and **WebKit `13/13`** (`30.9s`).
+
+## Batch C — Final Delegated Browser-Based 3-Director Governance Acceptance (`b482ae0`, 2026-12-30)
+
+> **Acceptance attribution:** This hosted walkthrough was executed via **owner-authorized delegated Playwright browser automation** across six isolated Chromium contexts against live Preview UI — distinct from **direct owner-performed manual acceptance** (`AC-01`–`AC-06`, `AC-07`–`AC-11`, `AC-14`, `AC-22`–`AC-29`, `AC-33`–`AC-36`, `AC-40`, `AC-41`).
+
+### Hosted Deployment, Isolation & Redirect Verification (`b482ae0`)
+
+- **Git HEAD:** `b482ae0` (`milestone-04`, pushed to `origin/milestone-04`, clean tree before doc updates). Vercel response headers omit a commit SHA (`hasCommitShaHeader: false`); deployment alignment is confirmed by owner confirmation plus live verification of restored strict `HTTP 307` redirects and persisted governance denial-audit rows.
+- **Protection & Region:** Requests without bypass header returned `HTTP 302` → `vercel.com/sso-api`. `GET /api/health` with origin-checked bypass returned `HTTP 200`, **`region: "sin1"`**, `robots: "noindex, nofollow, noarchive"`, `env: "preview"`, `db: "ok"`.
+- **Strict unauthenticated redirects & API gates:** All **6** protected HTML pages (`/`, `/access`, `/governance`, `/audit`, `/notifications`, `/security`) returned strict **`HTTP 307` → `/sign-in`**; all **6** `/api/admin/*` endpoints returned strict **`401`**.
+- **Rate limiter respected:** Run 1 executed `6` sign-ins; Run 2 waited naturally for the durable PostgreSQL `signin:<ip>` (`10/15m`) window expiry (`17:21:16.472Z`) before running (`6` sign-ins + `1` sign-out follow-up = `7/10`). Zero rate-limit resets or bypasses performed.
+
+### Delegated 3-Director Governance UI Walkthrough Results
+
+Executed via [M04_DIRECTOR_GOVERNANCE_WALKTHROUGH.md](./M04_DIRECTOR_GOVERNANCE_WALKTHROUGH.md) across `director-p1` (Dir A), `director-p2` (Dir B), `director-p3` (Dir C), `content-p`, `viewer-p`, and `admin-p`:
+
+| Flow Verified (Live Preview UI + Targeted Negative API Checks)                     | Result     | Observed Evidence                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| All 6 UI sign-ins (`/sign-in` → `/mfa/verify` → `/`)                               | **PASS**   | Read-only `Verifying account` email confirmed, `User ID:` hidden across all 6 contexts                                                |
+| Director policy-control scoping (`initial_delivery`, `3` active directors)         | **PASS**   | `Enable formal mode`, `Disable policy…`, and `Configure quorum…` strictly absent for `director-p1`                                    |
+| Routine publication (`quorum=1`, `eligible=2`, `denom=2`) created via UI           | **PASS**   | Status `Pending review`; `Approve`/`Request changes`/`Reject`/`Execute approved request` hidden from requester; self-vote API `403`   |
+| Peer notifications in `/notifications` UI; Viewer excluded                         | **PASS**   | Routine alert visible for `director-p2` and `director-p3`; absent for `viewer-p`                                                      |
+| Non-requester revise & cancel hidden in UI + server `403`                          | **PASS**   | Hidden from `director-p2`; direct API `revise` → `403` and `cancel_request` → `403`                                                   |
+| Rev 1 approval → requester inline **Revise request** → stale-approval invalidation | **PASS**   | `Rev 2 · Quorum 0/1`, `Pending review`, SHA-256 changed (`0855dbcf…` → `a679e164…`), Dir C received `Revision 2 requires re-approval` |
+| Rev 2 re-approval, single UI execution & repeat-execution guard                    | **PASS**   | `Completed (executed)` once via UI; repeat API `execute` → **`409`**                                                                  |
+| Critical dual approval (`quorum=2`) + branded `I CONFIRM` `<dialog>`               | **PASS**   | 1/2 stayed `Pending review` (no Execute button); 2/2 `Approved`; `Execute request` disabled until reason + `I CONFIRM`; executed      |
+| `Request changes` & `Reject` flows via UI                                          | **PASS**   | `director-p2` → `Changes requested`; `director-p3` → `Rejected` (vote buttons removed)                                                |
+| Requester cancellation via UI                                                      | **PASS**   | `director-p1` cancelled request → `Cancelled`                                                                                         |
+| Authenticated RBAC redirects (`/?denied=1`) & `retry_email` auth (`403`)           | **PASS**   | `viewer-p` `/access`, `content-p` `/access` & `/audit`, `admin-p` `/governance` → `/?denied=1`; `retry_email` `403` (Viewer & Admin)  |
+| `/audit` UI visibility (unfiltered + `Category=Governance` / `Outcome=Denied`)     | **PASS**   | Unfiltered showed `165` rows at capture; filtered view rendered all **3** live denial records cleanly                                 |
+| Branded `Sign out?` `<dialog>` (`Cancel` + `Sign out`)                             | **PASS**   | `Cancel` preserved `/` session; `Sign out` (`exact: true`) invalidated session → `/sign-in` _(see run note below)_                    |
+| Browser console / hydration cleanliness                                            | **PASS**   | **`0`** app/hydration errors (strict CSP blocked Vercel's optional `vercel.live` preview toolbar script)                              |
+| Insufficient approvers (`governance.insufficient_approvers_blocked`)               | **PGlite** | Verified in local PGlite integration suite (`governance-audit-notifications.test.ts`); live Preview directors were **not** suspended  |
+
+- **Run execution note:** Run 1 hit a script bug (`page.request` bypassing `context.route` headers, fixed with explicit origin-checked `x-vercel-protection-bypass`). Run 2 passed all governance, RBAC, notification, and `/audit` UI steps plus all 7 screenshots, stopping at step 12 on a Playwright strict-mode locator (`getByRole('button', { name: 'Sign out' })` matched `Close sign out dialog` alongside `Sign out`). Completed via a 1-sign-in follow-up script (`exact: true`, `7/10` rate-limit window budget).
+
+### Final Read-Only DB, Denial-Audit & Isolation Check (`b482ae0`)
+
+- **Persisted denial audits for this run's routine request (`entity_id` matched):** `governance.self_approval_blocked = 1`, `governance.revise_denied_not_requester = 1`, `governance.cancel_denied_not_requester = 1` (all `outcome='denied'`, zero unauthorized mutations).
+- **Cumulative Preview audit totals:** **`168` rows**, **`0` orphan hash links**, **`0` non-linear adjacent links** (`approvals_invalidated=2`, `decision_approve=8`, `decision_request_changes=1`, `decision_reject=1`, `request_executed=4`, `request_cancelled=3`).
+- **Email side-effect transparency:** **`0` Resend attempts to real/owner accounts** during this run and **`0` retry attempts** (`attempt_number > 1`). Historical controlled-owner attempts remain `3` (latest `2026-12-30 16:53:51+00`, prior to `b482ae0` acceptance). Normal governance request/revision creation automatically recorded `20` `in_app` and `20` `resend` outbox attempts addressed exclusively to synthetic `@test.arovyannt.invalid` accounts because Preview runs `EMAIL_PROVIDER=resend`.
+- **Preserved accounts & branches:** `environment.identity={"appEnv":"preview"}`, `governance.operating_mode={"mode":"initial_delivery"}`, `security.session_policy` legacy JSON compatible with `D-35`, `active_directors=3`; interrupted `M04 Final UI Routine 1798650397080` cancelled. Owner-enrolled `owner_controlled_viewer` (`active`, `two_factor_enabled=true`, `1` session) and synthetic `super_administrator` (`active`, `two_factor_enabled=true`, `1` session) untouched. Neon `development` (`updated_at=2026-12-30T13:41:55Z`) and `production` (`updated_at=2026-12-28T14:21:54Z`) untouched.
+- **Minor cosmetic observations (deferred, zero code edits):** Governance notification body displays raw `routine_publication` enum string; `format.ts` renders generic title-cased labels (`Governance Revise Denied Not Requester`, `Governance Cancel Denied Not Requester`). Both are cosmetic polish candidates for a later milestone.
+
+### Final Acceptance Screenshots (Visually Inspected, Outside Repository)
+
+Stored under conversation artifact directory `screenshots/m04-final-acceptance/` (all 7 inspected via `read_file`; zero secrets, personal emails, tokens, or User IDs):
+
+- `m04-final-gov-dir-a-pending.png` (requester card, hidden self-vote buttons, `3 active allowlisted director(s)`, policy controls)
+- `m04-final-notifications-dir-b.png` (peer notification inbox + Delivery History showing synthetic `@test.arovyannt.invalid` entries)
+- `m04-final-gov-dir-a-revised.png` (`Rev 2 · Quorum 0/1`, changed SHA-256)
+- `m04-final-gov-critical-dialog.png` (branded `Execute Critical Approved Request` `<dialog>` with `I CONFIRM`)
+- `m04-final-gov-executed.png` (both routine Rev 2 and critical Rev 1 `Completed (executed)`)
+- `m04-final-audit-governance.png` (unfiltered `/audit` showing `165` records at capture)
+- `m04-final-audit-governance-denied.png` (filtered `Governance` + `Denied` displaying all 3 live-persisted denial records)
+
+_Capture note:_ `revised`, `critical-dialog`, and `executed` show the sticky sidebar/topbar mid-frame in Playwright's stitched `fullPage: true` capture after scrolling down — a capture-stitching artifact, not an application defect.
 
 ### Gmail Spam Deliverability Investigation (`notify.arovyannt.in` — Read-Only, Zero DNS/Email Changes)
 

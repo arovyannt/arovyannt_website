@@ -20,7 +20,7 @@ sources:
   - packages/contracts/src/governance.ts
   - packages/auth/src/governance.ts
   - apps/admin/src/components/governance-view.tsx
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 keywords:
   - governance
   - quorum
@@ -78,6 +78,10 @@ Each mode defines its eligible voting population (`active_directors_excluding_re
 ## Deadlock Handling
 
 If eligible peer directors fall below the required quorum, the request enters **deadlock** (`deadlockState = true`). Execution is blocked and **quorum is never silently reduced**. See `docs/architecture/SECURITY_THREAT_MODEL.md` for the proposed MFA-loss and deadlock recovery procedure (no emergency bypass exists).
+
+## Denial-Audit Persistence
+
+Rejected governance actions return non-mutating typed sentinels from the database transaction and persist their `outcome: "denied"` audit records outside the rolled-back transaction before throwing HTTP `403`/`409`. This ensures blocked self-approval (`governance.self_approval_blocked`), non-requester revision (`governance.revise_denied_not_requester`), non-requester cancellation (`governance.cancel_denied_not_requester`), and insufficient-approver execution (`governance.insufficient_approvers_blocked`) attempts remain visible under **Audit Trail** (`Category: Governance`, `Outcome: Denied`) without modifying governance tables.
 
 ## Related Guides
 
