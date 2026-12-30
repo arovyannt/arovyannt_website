@@ -1,6 +1,6 @@
 # M04 Validation Evidence
 
-Date: 2026-12-30 · Branch: `milestone-04` (committed & pushed at `b482ae0`; final delegated browser-based 3-director governance acceptance verified on hosted Preview)
+Date: 2026-12-31 · Branch: `develop` (`eb5cb04`, PR #3 — **M04 formally completed & owner-accepted**; documentation finalized on `docs/m04-closure`)
 
 ## Automated Checks Run (M04 Final Development Closure)
 
@@ -284,6 +284,22 @@ Stored under conversation artifact directory `screenshots/m04-final-acceptance/`
 - `m04-final-audit-governance-denied.png` (filtered `Governance` + `Denied` displaying all 3 live-persisted denial records)
 
 _Capture note:_ `revised`, `critical-dialog`, and `executed` show the sticky sidebar/topbar mid-frame in Playwright's stitched `fullPage: true` capture after scrolling down — a capture-stitching artifact, not an application defect.
+
+## Formal M04 Closure & Post-Merge Verification (`develop` @ `eb5cb04`, 2026-12-30/31)
+
+- **Branch integration & PR merge:** `milestone-04` (`ef9d116`) merged cleanly into protected **`develop`** via **PR #3 (`eb5cb04`)**. Documentation closure branch `docs/m04-closure` created from `develop` (`eb5cb04`).
+- **Owner-confirmed post-merge Preview evidence:**
+  - Both public website (`apps/web`) and Admin Console (`apps/admin`) Preview deployments succeeded.
+  - Permanent Admin Preview URL: **`https://arovyannt-admin-git-develop-arovyannt.vercel.app`**.
+  - `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, and Google Cloud OAuth authorized origin/callback migrated to the permanent `develop` Preview URL.
+  - **Google sign-in, mandatory MFA, and sign-out** verified successfully on the stable `develop` Preview URL.
+  - **Deployment-specific origin rejection verified:** Accessing an ephemeral deployment-specific Vercel URL was correctly rejected with **`HTTP 403 INVALID_ORIGIN`** while the stable `develop` branch URL works cleanly (intentional fail-closed CSRF/origin safeguard — no wildcard `*.vercel.app` allowed).
+- **Cleanup & revocation completed:**
+  - Vercel Protection Bypass for Automation secret **revoked** in Vercel Dashboard; local copy (`apps/admin/.env.preview-automation.local`) verified removed (`BYPASS_LOCAL_REMOVED`).
+  - All **`13` residual automated synthetic sessions** revoked inside a guarded `environment.identity === 'preview'` transaction (`director-p1`: 3, `director-p2`: 2, `director-p3`: 2, `admin-p`: 2, `content-p`: 2, `viewer-p`: 2, `mfa-bench-p`/`p2`: 0 → all `0` active sessions). Synthetic accounts retained `active` + `two_factor_enabled=true` for future milestone testing.
+  - Owner-enrolled accounts (`owner_controlled_viewer`: `1` session; `superadmin-p`: `1` session), **`8` `approval_requests`**, **`168` `audit_events`**, **`13` `rate_limit_buckets`**, Neon `development` (`updated_at: 2026-12-30T13:41:55Z`), and Neon `production` (`updated_at: 2026-12-28T14:21:54Z`) remain preserved/untouched.
+  - _Direct DB cleanup note:_ Because the 13 synthetic sessions were deleted via guarded SQL outside the Admin UI, no extra `session.revoked` audit row was appended (`audit_events` remained intact at `168`).
+- **Remaining limitations / deferred items preserved (unchanged):** Gmail Spam placement (open despite positive password-reset Inbox delivery), director MFA-loss & deadlock recovery policies, optional exceptional administrative cancellation policy, optional live `security.session_policy` JSON update, `P-DEPS` `drizzle-kit` moderate dev-only advisories (pending owner review), `D-32`/`D-34` Vercel Hobby commercial-use TOS & Admin Preview protection limits, public GitHub repo `Private` conversion pre-launch, `D-28` WCAG 2.2 SC 2.2.2 exception (M11 — full WCAG 2.2 AA **not** claimed), Playwright Firefox macOS `27.2.1` crash, `E11` real devices, and manual screen-reader pass.
 
 ### Gmail Spam Deliverability Investigation (`notify.arovyannt.in` — Read-Only, Zero DNS/Email Changes)
 

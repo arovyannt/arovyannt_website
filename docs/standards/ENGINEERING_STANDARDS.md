@@ -25,7 +25,7 @@
 
 ## Git & Testing Discipline
 
-- Work incrementally on the single active, owner-authorized development branch (currently `milestone-04`); do not create branches per task or subsection (`D-13`).
+- **Permanent branching strategy (`D-13`):** `main` is the owner-approved release baseline; `develop` is the permanent integration and Preview branch. Branch every new milestone/feature from the latest `develop` (confirm with owner first and run `git switch develop && git pull --ff-only origin develop && git switch -c <new-branch-name>`). Target all implementation PRs to `develop`; merging into `main` requires explicit release approval. Do not create unapproved branches per task/subsection or push directly to protected `develop`/`main`.
 - Production E2E builds use isolated `NEXT_DIST_DIR=.next-e2e` (`npm run build:e2e`) and dedicated Playwright ports (`3100`/`3101`) so active `next dev` servers on `.next/dev` (`3000`/`3001`) are never disrupted. Never run `rm -rf apps/*/.next` while an owner-managed dev server is running.
 - Every increment runs `npm run verify` + `npm run test:e2e` as relevant before requesting owner review.
 - Commit and push only when explicitly authorized by Shashank Gupta.
