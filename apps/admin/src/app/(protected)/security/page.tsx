@@ -1,9 +1,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getEffectiveSessionPolicy, listSessionsForUser } from '@arovyannt/auth';
 import { getAdminRuntimeEnv, getDb, mfaRecoveryCodes } from '@arovyannt/db';
-import { AdminShell } from '../../components/admin-shell';
-import { SecurityView } from '../../components/security-view';
-import { requireAdminPage } from '../../lib/server-guard';
+import { AdminShell } from '../../../components/admin-shell';
+import { SecurityView } from '../../../components/security-view';
+import { requireAdminPage } from '../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

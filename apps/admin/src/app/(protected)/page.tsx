@@ -9,9 +9,9 @@ import {
   invitations,
   users,
 } from '@arovyannt/db';
-import { AdminShell } from '../components/admin-shell';
-import { OverviewView } from '../components/overview-view';
-import { requireAdminPage } from '../lib/server-guard';
+import { AdminShell } from '../../components/admin-shell';
+import { OverviewView } from '../../components/overview-view';
+import { requireAdminPage } from '../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

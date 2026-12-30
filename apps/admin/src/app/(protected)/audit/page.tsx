@@ -1,8 +1,8 @@
 import { searchAuditEvents } from '@arovyannt/auth';
 import { getDb } from '@arovyannt/db';
-import { AdminShell } from '../../components/admin-shell';
-import { AuditView } from '../../components/audit-view';
-import { requireAdminPage } from '../../lib/server-guard';
+import { AdminShell } from '../../../components/admin-shell';
+import { AuditView } from '../../../components/audit-view';
+import { requireAdminPage } from '../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

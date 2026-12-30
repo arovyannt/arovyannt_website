@@ -1,9 +1,9 @@
 import { asc } from 'drizzle-orm';
 import { getActiveDirectorIds, getOperatingMode, listGovernanceRequests } from '@arovyannt/auth';
 import { getAdminRuntimeEnv, getDb, governancePolicies } from '@arovyannt/db';
-import { AdminShell } from '../../components/admin-shell';
-import { GovernanceView } from '../../components/governance-view';
-import { requireAdminPage } from '../../lib/server-guard';
+import { AdminShell } from '../../../components/admin-shell';
+import { GovernanceView } from '../../../components/governance-view';
+import { requireAdminPage } from '../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

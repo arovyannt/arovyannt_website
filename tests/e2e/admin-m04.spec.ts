@@ -79,6 +79,20 @@ test.describe('M04 Admin Console end-to-end authenticated flow', () => {
       expect(r.status()).toBe(401);
     }
 
+    // Protected routes MUST return strict HTTP 307 redirects before any loading skeleton streams.
+    for (const pagePath of [
+      '/',
+      '/access',
+      '/governance',
+      '/audit',
+      '/notifications',
+      '/security',
+    ]) {
+      const unauthRes = await request.get(`${ADMIN_URL}${pagePath}`, { maxRedirects: 0 });
+      expect(unauthRes.status(), `expected HTTP 307 on ${pagePath}`).toBe(307);
+      expect(unauthRes.headers().location).toMatch(/\/sign-in$/);
+    }
+
     for (const pagePath of [
       '/access',
       '/governance',

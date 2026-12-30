@@ -6,9 +6,9 @@ import {
   notificationEvents,
   notificationRecipients,
 } from '@arovyannt/db';
-import { AdminShell } from '../../components/admin-shell';
-import { NotificationsView } from '../../components/notifications-view';
-import { requireAdminPage } from '../../lib/server-guard';
+import { AdminShell } from '../../../components/admin-shell';
+import { NotificationsView } from '../../../components/notifications-view';
+import { requireAdminPage } from '../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

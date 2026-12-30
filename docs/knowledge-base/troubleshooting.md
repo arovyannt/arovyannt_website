@@ -43,7 +43,11 @@ If you are redirected to Overview with an access-denied notice, your role lacks 
 
 ## Frequently Asked Question: Sign-In or MFA Button Stays Disabled After Submitting
 
-After a successful password sign-in or MFA verification, the console intentionally keeps form buttons, tabs, and sign-out controls disabled while navigation completes. This prevents accidentally resubmitting a single-use TOTP code or recovery code (which would trigger a replay block or lockout counter). If automatic navigation takes longer than 10 seconds on a slow connection, use the **Continue to verification** / **Continue** link displayed in the banner — do not re-enter your code.
+After a successful password sign-in, MFA verification, or session unlock, the console intentionally keeps form buttons, tabs, and sign-out controls disabled while navigation completes. This prevents accidentally resubmitting a single-use TOTP code or recovery code (which would trigger a replay block or lockout counter). If automatic navigation takes longer than 10 seconds on a slow connection, use the **Continue to verification** / **Continue** link displayed in the banner — do not re-enter your code.
+
+## Frequently Asked Question: Why Do Protected Routes Return HTTP `307` or Stream Redirects?
+
+Protected Admin API endpoints (`/api/admin/*`) always return strict HTTP `401` when unauthenticated. Unauthenticated, locked, and pre-MFA requests to protected HTML pages (`/`, `/access`, `/governance`, `/audit`, `/notifications`, `/security`) are gated in `(protected)/layout.tsx` before `(protected)/loading.tsx` streams and return strict **`HTTP 307`** redirects to `/sign-in`, `/session-locked`, `/mfa/verify`, or `/mfa/enroll`. Only already-authenticated role-denied redirects (for example a Viewer requesting `/access` directly) run inside the page component and may stream `200` + Next.js's `NEXT_REDIRECT` instruction to `/?denied=1` with zero protected data rendered.
 
 ## TOTP Code Rejected or Locked
 

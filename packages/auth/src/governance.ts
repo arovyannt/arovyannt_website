@@ -346,7 +346,7 @@ export async function submitGovernanceDecision(
     });
   }
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [req] = await tx
       .select()
       .from(approvalRequests)
@@ -362,22 +362,10 @@ export async function submitGovernanceDecision(
     }
 
     // Strict self-approval prohibition.
+    // Return a sentinel instead of throwing after `recordAuditEvent(tx, ...)` so the denial
+    // audit event persists outside the transaction with zero mutation to governance tables.
     if (req.requestedByUserId === reviewer.userId) {
-      await recordAuditEvent(tx as unknown as AppDb, {
-        actorId: reviewer.userId,
-        actorRole: reviewer.role,
-        category: 'governance',
-        action: 'governance.self_approval_blocked',
-        outcome: 'denied',
-        entityType: 'approval_request',
-        entityId: req.id,
-        correlationId: reviewer.correlationId,
-      });
-      throw new AppError({
-        code: 'FORBIDDEN',
-        message: 'Self-approval is strictly prohibited.',
-        statusCode: 403,
-      });
+      return { kind: 'self_approval_blocked' as const, requestId: req.id };
     }
 
     if (req.status !== 'pending' && req.status !== 'changes_requested') {
@@ -513,8 +501,37 @@ export async function submitGovernanceDecision(
       },
     });
 
-    return { status: nextStatus, approvalsCount, quorumRequired: req.quorumRequired };
+    return {
+      kind: 'ok' as const,
+      status: nextStatus,
+      approvalsCount,
+      quorumRequired: req.quorumRequired,
+    };
   });
+
+  if (result.kind === 'self_approval_blocked') {
+    await recordAuditEvent(db, {
+      actorId: reviewer.userId,
+      actorRole: reviewer.role,
+      category: 'governance',
+      action: 'governance.self_approval_blocked',
+      outcome: 'denied',
+      entityType: 'approval_request',
+      entityId: result.requestId,
+      correlationId: reviewer.correlationId,
+    });
+    throw new AppError({
+      code: 'FORBIDDEN',
+      message: 'Self-approval is strictly prohibited.',
+      statusCode: 403,
+    });
+  }
+
+  return {
+    status: result.status,
+    approvalsCount: result.approvalsCount,
+    quorumRequired: result.quorumRequired,
+  };
 }
 
 /**
@@ -547,21 +564,8 @@ export async function reviseApprovalRequest(
       });
     }
     if (req.requestedByUserId !== actor.userId) {
-      await recordAuditEvent(tx as unknown as AppDb, {
-        actorId: actor.userId,
-        actorRole: actor.role,
-        category: 'governance',
-        action: 'governance.revise_denied_not_requester',
-        outcome: 'denied',
-        entityType: 'approval_request',
-        entityId: req.id,
-        correlationId: actor.correlationId,
-      });
-      throw new AppError({
-        code: 'FORBIDDEN',
-        message: 'Only the original requester may revise this request.',
-        statusCode: 403,
-      });
+      // Return sentinel instead of throwing inside `tx` so the denial audit persists cleanly.
+      return { kind: 'revise_denied_not_requester' as const, requestId: req.id };
     }
     if (req.status === 'executed' || req.status === 'rejected' || req.status === 'cancelled') {
       throw new AppError({
@@ -632,6 +636,7 @@ export async function reviseApprovalRequest(
     });
 
     return {
+      kind: 'ok' as const,
       id: req.id,
       title: req.title,
       quorumRequired: req.quorumRequired,
@@ -640,6 +645,24 @@ export async function reviseApprovalRequest(
       invalidated: materialChange,
     };
   });
+
+  if (txResult.kind === 'revise_denied_not_requester') {
+    await recordAuditEvent(db, {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      category: 'governance',
+      action: 'governance.revise_denied_not_requester',
+      outcome: 'denied',
+      entityType: 'approval_request',
+      entityId: txResult.requestId,
+      correlationId: actor.correlationId,
+    });
+    throw new AppError({
+      code: 'FORBIDDEN',
+      message: 'Only the original requester may revise this request.',
+      statusCode: 403,
+    });
+  }
 
   if (txResult.invalidated) {
     const peers = await resolvePeerDirectors(db, actor.userId);
@@ -678,7 +701,7 @@ export async function cancelApprovalRequest(
   requestId: string,
   reason: string,
 ): Promise<{ status: 'cancelled' }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [req] = await tx
       .select()
       .from(approvalRequests)
@@ -692,23 +715,9 @@ export async function cancelApprovalRequest(
       });
     }
     // Strict requester-only cancellation: Super Administrator holds no unrestricted unilateral override.
+    // Return sentinel instead of throwing inside `tx` so the denial audit persists cleanly.
     if (req.requestedByUserId !== actor.userId) {
-      await recordAuditEvent(tx as unknown as AppDb, {
-        actorId: actor.userId,
-        actorRole: actor.role,
-        category: 'governance',
-        action: 'governance.cancel_denied_not_requester',
-        outcome: 'denied',
-        entityType: 'approval_request',
-        entityId: req.id,
-        correlationId: actor.correlationId,
-      });
-      throw new AppError({
-        code: 'FORBIDDEN',
-        message:
-          'Only the original requester may cancel this request. Exceptional administrative cancellation requires a peer-approved policy.',
-        statusCode: 403,
-      });
+      return { kind: 'cancel_denied_not_requester' as const, requestId: req.id };
     }
     const allowed = ALLOWED_GOVERNANCE_TRANSITIONS[req.status];
     if (!allowed.includes('cancelled')) {
@@ -754,8 +763,29 @@ export async function cancelApprovalRequest(
       after: { status: 'cancelled', reason: reason.trim() },
     });
 
-    return { status: 'cancelled' as const };
+    return { kind: 'ok' as const, status: 'cancelled' as const };
   });
+
+  if (result.kind === 'cancel_denied_not_requester') {
+    await recordAuditEvent(db, {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      category: 'governance',
+      action: 'governance.cancel_denied_not_requester',
+      outcome: 'denied',
+      entityType: 'approval_request',
+      entityId: result.requestId,
+      correlationId: actor.correlationId,
+    });
+    throw new AppError({
+      code: 'FORBIDDEN',
+      message:
+        'Only the original requester may cancel this request. Exceptional administrative cancellation requires a peer-approved policy.',
+      statusCode: 403,
+    });
+  }
+
+  return { status: result.status };
 }
 
 /**
@@ -771,7 +801,7 @@ export async function executeApprovedRequest(
   await requirePermission(db, executor, 'governance:requests:execute');
   const activeDirectorIds = await getActiveDirectorIds(db);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [req] = await tx
       .select()
       .from(approvalRequests)
@@ -805,25 +835,13 @@ export async function executeApprovedRequest(
 
     const eligiblePeers = new Set(activeDirectorIds.filter((id) => id !== req.requestedByUserId));
     if (eligiblePeers.size < req.quorumRequired) {
-      await recordAuditEvent(tx as unknown as AppDb, {
-        actorId: executor.userId,
-        actorRole: executor.role,
-        category: 'governance',
-        action: 'governance.insufficient_approvers_blocked',
-        outcome: 'denied',
-        entityType: 'approval_request',
-        entityId: req.id,
-        correlationId: executor.correlationId,
-        metadata: {
-          eligibleVoterCount: eligiblePeers.size,
-          quorumRequired: req.quorumRequired,
-        },
-      });
-      throw new AppError({
-        code: 'CONFLICT',
-        message: `Deadlock: only ${eligiblePeers.size} eligible director(s) remain, fewer than required quorum of ${req.quorumRequired}. Quorum is never silently reduced.`,
-        statusCode: 409,
-      });
+      // Return sentinel instead of throwing inside `tx` so the denial audit persists cleanly.
+      return {
+        kind: 'insufficient_approvers_blocked' as const,
+        requestId: req.id,
+        eligibleVoterCount: eligiblePeers.size,
+        quorumRequired: req.quorumRequired,
+      };
     }
 
     const validApprovals = await tx
@@ -945,8 +963,32 @@ export async function executeApprovedRequest(
       after: { status: 'executed', payloadHash: req.payloadHash, peers: Array.from(uniquePeers) },
     });
 
-    return { executed: true as const, executedAtUtc: now.toISOString() };
+    return { kind: 'ok' as const, executed: true as const, executedAtUtc: now.toISOString() };
   });
+
+  if (result.kind === 'insufficient_approvers_blocked') {
+    await recordAuditEvent(db, {
+      actorId: executor.userId,
+      actorRole: executor.role,
+      category: 'governance',
+      action: 'governance.insufficient_approvers_blocked',
+      outcome: 'denied',
+      entityType: 'approval_request',
+      entityId: result.requestId,
+      correlationId: executor.correlationId,
+      metadata: {
+        eligibleVoterCount: result.eligibleVoterCount,
+        quorumRequired: result.quorumRequired,
+      },
+    });
+    throw new AppError({
+      code: 'CONFLICT',
+      message: `Deadlock: only ${result.eligibleVoterCount} eligible director(s) remain, fewer than required quorum of ${result.quorumRequired}. Quorum is never silently reduced.`,
+      statusCode: 409,
+    });
+  }
+
+  return { executed: result.executed, executedAtUtc: result.executedAtUtc };
 }
 
 /**

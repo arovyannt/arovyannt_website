@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import {
   cancelApprovalRequest,
   createApprovalRequest,
@@ -18,6 +18,8 @@ import {
 } from '@arovyannt/auth';
 import { computeApprovalThreshold, CRITICAL_CONFIRMATION_PHRASE } from '@arovyannt/contracts';
 import {
+  approvalDecisions,
+  auditEvents,
   auditRevisions,
   createPgliteDatabase,
   notificationAttempts,
@@ -92,7 +94,7 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
         .where(eq(notificationRecipients.channel, 'in_app'));
       expect(recs.map((r) => r.recipientEmail).sort()).toEqual([d2.email, d3.email]);
 
-      // Self-approval strictly blocked.
+      // Self-approval strictly blocked AND denial audit event persists without mutating decisions.
       await expect(
         submitGovernanceDecision(db, d1, {
           requestId: routine.id,
@@ -100,6 +102,26 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
           expectedPayloadHash: routine.payloadHash,
         }),
       ).rejects.toThrow(/self-approval/i);
+
+      const selfDecisions = await db
+        .select()
+        .from(approvalDecisions)
+        .where(eq(approvalDecisions.requestId, routine.id));
+      expect(selfDecisions).toHaveLength(0);
+
+      const auditRowsAfterSelf = await db
+        .select()
+        .from(auditEvents)
+        .orderBy(asc(auditEvents.occurredAtUtc), asc(auditEvents.id));
+      const selfDenial = auditRowsAfterSelf.find(
+        (r) => r.action === 'governance.self_approval_blocked' && r.entityId === routine.id,
+      );
+      expect(selfDenial).toBeDefined();
+      expect(selfDenial?.outcome).toBe('denied');
+      const selfIdx = auditRowsAfterSelf.indexOf(selfDenial!);
+      if (selfIdx > 0) {
+        expect(selfDenial?.previousEventHash).toBe(auditRowsAfterSelf[selfIdx - 1]?.eventHash);
+      }
 
       // Stale payload hash rejected.
       await expect(
@@ -128,7 +150,7 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
         }),
       ).rejects.toThrow(/cannot be reviewed in status "approved"/i);
 
-      // Non-requester cannot revise someone else's request.
+      // Non-requester cannot revise someone else's request; denial audit persists without mutating request.
       await expect(
         reviseApprovalRequest(db, d2, {
           requestId: routine.id,
@@ -137,6 +159,20 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
           comment: 'Should be blocked.',
         }),
       ).rejects.toThrow(/only the original requester may revise/i);
+
+      const reviseDenialRows = await db
+        .select()
+        .from(auditEvents)
+        .orderBy(asc(auditEvents.occurredAtUtc), asc(auditEvents.id));
+      const reviseDenial = reviseDenialRows.find(
+        (r) => r.action === 'governance.revise_denied_not_requester' && r.entityId === routine.id,
+      );
+      expect(reviseDenial).toBeDefined();
+      expect(reviseDenial?.outcome).toBe('denied');
+      const revIdx = reviseDenialRows.indexOf(reviseDenial!);
+      if (revIdx > 0) {
+        expect(reviseDenial?.previousEventHash).toBe(reviseDenialRows[revIdx - 1]?.eventHash);
+      }
 
       // Revision changes hash, invalidates prior approvals, and notifies peer directors!
       const rev = await reviseApprovalRequest(db, d1, {
@@ -345,6 +381,20 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
         ),
       ).rejects.toThrow(/only the original requester may cancel/i);
 
+      const cancelDenialRows = await db
+        .select()
+        .from(auditEvents)
+        .orderBy(asc(auditEvents.occurredAtUtc), asc(auditEvents.id));
+      const cancelDenial = cancelDenialRows.find(
+        (r) => r.action === 'governance.cancel_denied_not_requester' && r.entityId === d1OpenReq.id,
+      );
+      expect(cancelDenial).toBeDefined();
+      expect(cancelDenial?.outcome).toBe('denied');
+      const cancelIdx = cancelDenialRows.indexOf(cancelDenial!);
+      if (cancelIdx > 0) {
+        expect(cancelDenial?.previousEventHash).toBe(cancelDenialRows[cancelIdx - 1]?.eventHash);
+      }
+
       // Weakening a threshold in formal mode routes through critical_policy_change peer approval.
       const weakenThreshold = await updateGovernancePolicyThreshold(db, d1, {
         policyKey: 'workflow.critical_dual_approval',
@@ -399,6 +449,51 @@ describe('M04 governance quorum, immutable audit trail & notifications', () => {
       expect(deadlockReq.eligibleVoterCount).toBe(1);
       expect(deadlockReq.deadlockState).toBe(true);
       await db.update(users).set({ status: 'active' }).where(eq(users.id, d3.userId));
+
+      // Execute deadlock path: approve critical request with 2 peers, then suspend d3 before execution.
+      // Execution must fail closed (409) AND persist `governance.insufficient_approvers_blocked` without executing.
+      const execDlReq = await createApprovalRequest(db, d1, {
+        requestType: 'critical_deletion',
+        title: 'Execute deadlock audit check',
+        summary: 'Verifies insufficient_approvers_blocked persists on execute deadlock.',
+        targetResourceType: 'record',
+        targetResourceId: 'rec_exec_dl',
+        payload: { id: 'rec_exec_dl' },
+      });
+      await submitGovernanceDecision(db, d2, {
+        requestId: execDlReq.id,
+        decision: 'approve',
+        expectedPayloadHash: execDlReq.payloadHash,
+      });
+      await submitGovernanceDecision(db, d3, {
+        requestId: execDlReq.id,
+        decision: 'approve',
+        expectedPayloadHash: execDlReq.payloadHash,
+      });
+      await db.update(users).set({ status: 'suspended' }).where(eq(users.id, d3.userId));
+      await expect(
+        executeApprovedRequest(db, d1, execDlReq.id, CRITICAL_CONFIRMATION_PHRASE),
+      ).rejects.toThrow(/Deadlock: only 1 eligible director/i);
+      await db.update(users).set({ status: 'active' }).where(eq(users.id, d3.userId));
+
+      const execDlAuditRows = await db
+        .select()
+        .from(auditEvents)
+        .orderBy(asc(auditEvents.occurredAtUtc), asc(auditEvents.id));
+      const execDlDenial = execDlAuditRows.find(
+        (r) =>
+          r.action === 'governance.insufficient_approvers_blocked' && r.entityId === execDlReq.id,
+      );
+      expect(execDlDenial).toBeDefined();
+      expect(execDlDenial?.outcome).toBe('denied');
+      const execDlIdx = execDlAuditRows.indexOf(execDlDenial!);
+      if (execDlIdx > 0) {
+        expect(execDlDenial?.previousEventHash).toBe(execDlAuditRows[execDlIdx - 1]?.eventHash);
+      }
+      // Verify the entire audit chain remains strictly linear after all denial writes.
+      for (let i = 1; i < execDlAuditRows.length; i++) {
+        expect(execDlAuditRows[i]?.previousEventHash).toBe(execDlAuditRows[i - 1]?.eventHash);
+      }
 
       // Audit hash chaining, secret redaction, and >4KB snapshot offload into audit_revisions.
       const evSmall = await recordAuditEvent(db, {

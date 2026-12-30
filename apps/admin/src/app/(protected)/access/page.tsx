@@ -9,9 +9,9 @@ import {
   userRoles,
   users,
 } from '@arovyannt/db';
-import { AccessView } from '../../components/access-view';
-import { AdminShell } from '../../components/admin-shell';
-import { requireAdminPage } from '../../lib/server-guard';
+import { AccessView } from '../../../components/access-view';
+import { AdminShell } from '../../../components/admin-shell';
+import { requireAdminPage } from '../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 

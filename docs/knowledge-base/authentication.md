@@ -19,7 +19,7 @@ sources:
   - apps/admin/src/components/sign-out-dialog.tsx
   - apps/admin/src/app/mfa/enroll/page.tsx
   - apps/admin/src/app/mfa/verify/page.tsx
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 keywords:
   - login
   - sign in
@@ -36,7 +36,7 @@ keywords:
 ## Sign-In Methods
 
 - **Email and Password (Implemented):** Available only to active, allowlisted accounts. Authentication returns generic error messages to resist account enumeration.
-- **Google OAuth SSO (Live Consent & MFA Gate Confirmed; Branded Errors Added):** Server integration uses Better Auth with PKCE/state, `disableImplicitSignUp: true`, verified-email/active/allowlist account-linking checks (`databaseHooks.account.create.before`), session suspension/allowlist enforcement (`databaseHooks.session.create.before`), and uniform mandatory TOTP enforcement (`mfaVerifiedAt: null`). All Better Auth errors — including cancelled consent (`access_denied`), unregistered sign-in (`signup_disabled`), and suspended/revoked session denial (`unable_to_create_session` emitted by Better Auth `oauth2/link-account.mjs` when `session.create.before` returns `false`) — redirect via `onAPIError.errorURL` and `errorCallbackURL` to the branded `/sign-in` (or `/session-locked`) page with generic anti-enumeration messages that never disclose account status or raw `error_description` strings. Locked-session Google re-authentication is strictly bound to the locked account (`POST /api/auth/reauth/google`); see [Security and Sessions](./security-and-sessions.md#session-lock--identity-bound-re-authentication). Callback URL: `<BETTER_AUTH_URL>/api/auth/callback/google` (local dev: `http://localhost:3001/api/auth/callback/google`).
+- **Google OAuth SSO (Live Consent, MFA Gate & Same-Identity Unlock Confirmed):** Server integration uses Better Auth with PKCE/state, `disableImplicitSignUp: true`, verified-email/active/allowlist account-linking checks (`databaseHooks.account.create.before`), session suspension/allowlist enforcement (`databaseHooks.session.create.before`), and uniform mandatory TOTP enforcement (`mfaVerifiedAt: null`). All Better Auth errors — including cancelled consent (`access_denied`), unregistered sign-in (`signup_disabled`), and suspended/revoked session denial (`unable_to_create_session` emitted by Better Auth `oauth2/link-account.mjs` when `session.create.before` returns `false`) — redirect via `onAPIError.errorURL` and `errorCallbackURL` to the branded `/sign-in` (or `/session-locked`) page with generic anti-enumeration messages that never disclose account status or raw `error_description` strings. Locked-session Google re-authentication is strictly bound to the locked account (`POST /api/auth/reauth/google`), and both wrong-identity rejection and same-identity unlock into mandatory TOTP have been confirmed live on hosted Preview; see [Security and Sessions](./security-and-sessions.md#session-lock--identity-bound-re-authentication). Callback URL: `<BETTER_AUTH_URL>/api/auth/callback/google` (local dev: `http://localhost:3001/api/auth/callback/google`).
 - **No Public Registration:** Self-signup is disabled permanently (`restriction.strict_invite_only`, owner-approved 29 December 2026). Accounts are created only through expiring single-use invitations (or the one-time initial administrator bootstrap CLI on an empty database). Future policy changes require authorized configuration, validation, governance, and audit logging with no unrestricted bypasses.
 
 ## Mandatory TOTP Multi-Factor Authentication
@@ -55,8 +55,8 @@ keywords:
 
 - Request a reset link from `/reset-password`. The response is identical whether or not the email exists.
 - Reset tokens are single-use, hashed at rest, and expire after **30 minutes**.
-- Completing a password reset consumes the token atomically and **revokes all active sessions**. It never removes or bypasses mandatory MFA.
-- Before Resend email delivery is configured, emails run in simulated local delivery mode.
+- Completing a password reset consumes the token atomically and **revokes all active sessions** (verified live on hosted Preview). It never removes or bypasses mandatory MFA.
+- Local development uses simulated delivery when `EMAIL_PROVIDER=local_test`; hosted environments use Resend via the verified transactional subdomain (see [Notifications](./notifications.md)).
 
 ## Sign-Out Confirmation
 

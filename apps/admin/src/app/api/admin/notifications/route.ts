@@ -8,7 +8,7 @@ import {
 } from '@arovyannt/auth';
 import { notificationAttempts, notificationEvents, notificationRecipients } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
-import { apiError, apiOk, requireApiAuth } from '../../../../lib/admin-context';
+import { apiError, apiOk, assertGuardAccess, requireApiAuth } from '../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { db, actor } = await requireApiAuth(req, { permission: 'notifications:read' });
+    const { db, actor, guard } = await requireApiAuth(req, { permission: 'notifications:read' });
     const parsed = NotificationMutationSchema.safeParse(await req.json());
     if (!parsed.success) {
       throw new AppError({
@@ -117,10 +117,10 @@ export async function POST(req: NextRequest) {
       return apiOk({ markedRead: ok });
     }
 
-    const { guard: manageGuard } = await requireApiAuth(req, {
+    await assertGuardAccess(db, guard, actor, {
       permission: 'notifications:manage',
     });
-    const canRetryGlobal = Boolean(manageGuard.permissions?.has('audit:events:export'));
+    const canRetryGlobal = Boolean(guard.permissions?.has('audit:events:export'));
     if (!canRetryGlobal) {
       const [targetRec] = await db
         .select({ recipientEmail: notificationRecipients.recipientEmail })
