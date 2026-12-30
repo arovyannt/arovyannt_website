@@ -12,7 +12,13 @@ import {
 } from '@arovyannt/auth';
 import { getAdminRuntimeEnv, mfaRecoveryCodes } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
-import { apiError, apiOk, clearSessionCookie, requireApiAuth } from '../../../../lib/admin-context';
+import {
+  apiError,
+  apiOk,
+  assertGuardAccess,
+  clearSessionCookie,
+  requireApiAuth,
+} from '../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +59,7 @@ export async function GET(req: NextRequest) {
         .select({ remaining: sql<number>`count(*)::int` })
         .from(mfaRecoveryCodes)
         .where(and(eq(mfaRecoveryCodes.userId, actor.userId), isNull(mfaRecoveryCodes.usedAt))),
-      getEffectiveSessionPolicy(db),
+      guard.policy ? Promise.resolve(guard.policy) : getEffectiveSessionPolicy(db),
     ]);
 
     const runtime = getAdminRuntimeEnv();
@@ -121,7 +127,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (parsed.data.action === 'regenerate_recovery_codes') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'settings:security:manage',
         operationKey: 'security.recovery_codes.regenerate',
       });
@@ -131,7 +137,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (parsed.data.action === 'update_session_policy') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'governance:policies:manage',
         operationKey: 'security.session_policy.update',
       });

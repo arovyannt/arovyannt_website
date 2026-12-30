@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@arovyannt/ui';
 import { NoticeBanner } from './ui-helpers';
@@ -19,7 +19,17 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
   const [savedConfirmed, setSavedConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -51,6 +61,7 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
 
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -69,9 +80,25 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
         return;
       }
       setRecoveryCodes(json.data.recoveryCodes);
+    } catch {
+      setError('Unable to reach verification service.');
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleContinue() {
+    if (!savedConfirmed || navigating) return;
+    setNavigating(true);
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = setTimeout(() => {
+      navTimerRef.current = null;
+      setNavigating(false);
+    }, 10_000);
+    router.push('/');
+    router.refresh();
   }
 
   return (
@@ -114,6 +141,7 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
             <input
               type="checkbox"
               checked={savedConfirmed}
+              disabled={navigating}
               onChange={(e) => setSavedConfirmed(e.target.checked)}
               className="mt-0.5 size-4 accent-pine"
             />
@@ -122,18 +150,16 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
           <Button
             type="button"
             variant="primary"
-            disabled={!savedConfirmed}
-            onClick={() => {
-              router.push('/');
-              router.refresh();
-            }}
+            disabled={!savedConfirmed || navigating}
+            aria-busy={navigating}
+            onClick={handleContinue}
             className="w-full justify-center"
           >
-            Continue to Admin Console
+            {navigating ? 'Opening console…' : 'Continue to Admin Console'}
           </Button>
         </div>
       ) : (
-        <form onSubmit={handleVerify} className="flex flex-col gap-4">
+        <form onSubmit={handleVerify} aria-busy={busy} className="flex flex-col gap-4">
           {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
 
           {qrDataUrl ? (
@@ -171,6 +197,7 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
               maxLength={6}
               autoComplete="one-time-code"
               required
+              readOnly={busy}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="000000"
@@ -182,6 +209,7 @@ export function MfaEnrollForm({ email }: MfaEnrollFormProps) {
             type="submit"
             variant="primary"
             disabled={busy || !qrDataUrl}
+            aria-busy={busy}
             className="w-full justify-center"
           >
             {busy ? 'Verifying…' : 'Verify & activate MFA'}

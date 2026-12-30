@@ -27,7 +27,7 @@ import {
   users,
 } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
-import { apiError, apiOk, requireApiAuth } from '../../../../lib/admin-context';
+import { apiError, apiOk, assertGuardAccess, requireApiAuth } from '../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -201,7 +201,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { db, actor } = await requireApiAuth(req);
+    const { db, actor, guard } = await requireApiAuth(req);
     const parsed = AccessMutationSchema.safeParse(await req.json());
     if (!parsed.success) {
       throw new AppError({
@@ -226,7 +226,7 @@ export async function POST(req: NextRequest) {
         input.roleKey === 'super_administrator' ||
         existingAllow?.roleKey === 'director' ||
         existingAllow?.roleKey === 'super_administrator';
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:allowlist:manage',
         operationKey: touchesPrivilegedRole
           ? 'access.allowlist.director'
@@ -259,7 +259,7 @@ export async function POST(req: NextRequest) {
         allowRow?.roleKey === 'super_administrator' ||
         requestedRole === 'director' ||
         requestedRole === 'super_administrator';
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:invitations:manage',
         operationKey: isPrivilegedInvite
           ? 'access.allowlist.director'
@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
         .limit(1);
       const isPrivilegedInvite =
         !invRow || invRow.roleKey === 'director' || invRow.roleKey === 'super_administrator';
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:invitations:manage',
         operationKey: isPrivilegedInvite ? 'access.allowlist.director' : 'access.invitation.revoke',
       });
@@ -318,7 +318,7 @@ export async function POST(req: NextRequest) {
       const isPrivilegedTarget = targetRoles.some(
         (r) => r.roleKey === 'director' || r.roleKey === 'super_administrator',
       );
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:users:suspend',
         operationKey: isPrivilegedTarget
           ? 'access.user.set_status_privileged'
@@ -336,7 +336,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'reassign_role') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:roles:manage',
         operationKey: 'access.role.reassign',
       });
@@ -352,7 +352,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'set_permission_override') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'access:roles:manage',
         operationKey: 'access.permission.override',
       });

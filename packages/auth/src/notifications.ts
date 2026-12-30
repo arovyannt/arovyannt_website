@@ -200,51 +200,20 @@ export async function resolvePeerDirectors(
   return targets;
 }
 
-export async function listNotificationsForUser(db: AppDb, userId: string, userEmail: string) {
+/**
+ * Lightweight unread-count query for sidebar/header badges and overview metrics.
+ * Mirrors `listNotificationsForUser`'s orphaned approval-request exclusion without
+ * fetching full inbox rows or issuing write-backfills on unrelated pages.
+ */
+export async function countUnreadNotificationsForUser(
+  db: AppDb,
+  userEmail: string,
+): Promise<number> {
   const normalized = userEmail.toLowerCase();
   const validResourceFilter = or(
     sql`${notificationEvents.resourceType} IS DISTINCT FROM 'approval_request'`,
     sql`${approvalRequests.id} IS NOT NULL`,
   );
-
-  const rows = await db
-    .select({
-      recipientId: notificationRecipients.id,
-      channel: notificationRecipients.channel,
-      readAtUtc: notificationRecipients.readAtUtc,
-      eventId: notificationEvents.eventId,
-      templateKey: notificationEvents.templateKey,
-      severity: notificationEvents.severity,
-      title: notificationEvents.title,
-      body: notificationEvents.body,
-      resourceType: notificationEvents.resourceType,
-      resourceId: notificationEvents.resourceId,
-      resourceStatus: approvalRequests.status,
-      requestType: approvalRequests.requestType,
-      requestDeadlock: approvalRequests.deadlockState,
-      createdAtUtc: notificationEvents.createdAtUtc,
-    })
-    .from(notificationRecipients)
-    .innerJoin(
-      notificationEvents,
-      eq(notificationRecipients.notificationEventId, notificationEvents.id),
-    )
-    .leftJoin(
-      approvalRequests,
-      and(
-        eq(notificationEvents.resourceType, 'approval_request'),
-        eq(notificationEvents.resourceId, approvalRequests.id),
-      ),
-    )
-    .where(
-      and(
-        eq(notificationRecipients.recipientEmail, normalized),
-        eq(notificationRecipients.channel, 'in_app'),
-        validResourceFilter,
-      ),
-    )
-    .orderBy(desc(notificationEvents.createdAtUtc))
-    .limit(50);
 
   const [unreadRow] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -269,6 +238,58 @@ export async function listNotificationsForUser(db: AppDb, userId: string, userEm
       ),
     );
 
+  return Number(unreadRow?.count ?? 0);
+}
+
+export async function listNotificationsForUser(db: AppDb, userId: string, userEmail: string) {
+  const normalized = userEmail.toLowerCase();
+  const validResourceFilter = or(
+    sql`${notificationEvents.resourceType} IS DISTINCT FROM 'approval_request'`,
+    sql`${approvalRequests.id} IS NOT NULL`,
+  );
+
+  const [rows, unreadCount] = await Promise.all([
+    db
+      .select({
+        recipientId: notificationRecipients.id,
+        channel: notificationRecipients.channel,
+        readAtUtc: notificationRecipients.readAtUtc,
+        eventId: notificationEvents.eventId,
+        templateKey: notificationEvents.templateKey,
+        severity: notificationEvents.severity,
+        title: notificationEvents.title,
+        body: notificationEvents.body,
+        resourceType: notificationEvents.resourceType,
+        resourceId: notificationEvents.resourceId,
+        resourceStatus: approvalRequests.status,
+        requestType: approvalRequests.requestType,
+        requestDeadlock: approvalRequests.deadlockState,
+        createdAtUtc: notificationEvents.createdAtUtc,
+      })
+      .from(notificationRecipients)
+      .innerJoin(
+        notificationEvents,
+        eq(notificationRecipients.notificationEventId, notificationEvents.id),
+      )
+      .leftJoin(
+        approvalRequests,
+        and(
+          eq(notificationEvents.resourceType, 'approval_request'),
+          eq(notificationEvents.resourceId, approvalRequests.id),
+        ),
+      )
+      .where(
+        and(
+          eq(notificationRecipients.recipientEmail, normalized),
+          eq(notificationRecipients.channel, 'in_app'),
+          validResourceFilter,
+        ),
+      )
+      .orderBy(desc(notificationEvents.createdAtUtc))
+      .limit(50),
+    countUnreadNotificationsForUser(db, normalized),
+  ]);
+
   // Backfill recipientUserId lazily if recipient matched after account creation.
   void db
     .update(notificationRecipients)
@@ -283,7 +304,7 @@ export async function listNotificationsForUser(db: AppDb, userId: string, userEm
 
   return {
     items: rows,
-    unreadCount: Number(unreadRow?.count ?? 0),
+    unreadCount,
   };
 }
 

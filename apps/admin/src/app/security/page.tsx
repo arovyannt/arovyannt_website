@@ -3,14 +3,12 @@ import { getEffectiveSessionPolicy, listSessionsForUser } from '@arovyannt/auth'
 import { getAdminRuntimeEnv, getDb, mfaRecoveryCodes } from '@arovyannt/db';
 import { AdminShell } from '../../components/admin-shell';
 import { SecurityView } from '../../components/security-view';
-import { getAdminGuard } from '../../lib/admin-context';
 import { requireAdminPage } from '../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 
 export default async function SecurityPage() {
   const session = await requireAdminPage('settings:security:manage');
-  const guard = await getAdminGuard({ touchActivity: false });
   const db = await getDb();
   const runtime = getAdminRuntimeEnv();
 
@@ -20,7 +18,7 @@ export default async function SecurityPage() {
       .select({ remaining: sql<number>`count(*)::int` })
       .from(mfaRecoveryCodes)
       .where(and(eq(mfaRecoveryCodes.userId, session.userId), isNull(mfaRecoveryCodes.usedAt))),
-    getEffectiveSessionPolicy(db),
+    session.policy ? Promise.resolve(session.policy) : getEffectiveSessionPolicy(db),
   ]);
 
   return (
@@ -28,7 +26,7 @@ export default async function SecurityPage() {
       <SecurityView
         initialData={{
           email: session.email,
-          twoFactorEnabled: Boolean(guard.twoFactorEnabled),
+          twoFactorEnabled: session.twoFactorEnabled,
           isFresh: session.isCriticalFresh,
           isRoutineFresh: session.isRoutineFresh,
           isCriticalFresh: session.isCriticalFresh,
@@ -53,7 +51,7 @@ export default async function SecurityPage() {
             expiresAt: s.expiresAt.toISOString(),
             lockedAt: s.lockedAt?.toISOString() ?? null,
             mfaVerifiedAt: s.mfaVerifiedAt?.toISOString() ?? null,
-            isCurrent: s.id === guard.sessionId,
+            isCurrent: s.id === session.sessionId,
           })),
         }}
       />

@@ -19,10 +19,13 @@ sources:
   - docs/architecture/ADR-0001-monorepo-foundation.md
   - docs/architecture/ENVIRONMENT_ISOLATION.md
   - docs/traceability/REQUIREMENTS_MATRIX.md
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 keywords:
   - hosting independence
   - portability
+  - regional alignment
+  - latency
+  - data residency
   - docker
   - oci
   - render
@@ -54,6 +57,7 @@ This guide documents AROVYANNT's permanent hosting-independence and deployment-p
 9. **Zero security compromises for hosting plans:** Never weaken authentication, mandatory MFA, RBAC, director governance, audit log integrity, or environment isolation to work around hosting-plan limits or free-tier restrictions.
 10. **Two-host portability demonstration (`16-S06`):** Before final production release, demonstrate deployment portability across **at least two independent compatible hosting environments** using the **same application images**.
 11. **Nonstandard runtime caveat (`16-S07`):** Cloudflare Workers and other nonstandard edge/isolate runtimes require separate compatibility validation; do **not** claim universal runtime compatibility.
+12. **Regional alignment (`D-33`):** Prioritize geographic and network proximity between latency-sensitive backend services (application runtimes / serverless functions) and primary databases so multi-query request paths do not incur cross-continent RTT penalties. Always evaluate region placement jointly across **data residency**, **availability**, **cost**, and **measured performance** — verify actual execution regions via response telemetry rather than assuming defaults. _(Example: aligning the hosted Preview Admin runtime with its primary PostgreSQL region reduced warm page TTFB from ~3.3–5.1 s to ~154–184 ms in controlled single-region measurements.)_
 
 ## 2. Deployment & Hosting Candidate Direction
 

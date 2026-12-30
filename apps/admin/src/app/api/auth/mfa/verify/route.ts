@@ -53,7 +53,10 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    await completeMfaChallenge(guard.db, guard.userId, guard.sessionId, parsed.data, mode);
+    await completeMfaChallenge(guard.db, guard.userId, guard.sessionId, parsed.data, mode, {
+      policy: guard.policy,
+      actorRole: guard.roles?.[0],
+    });
     return apiOk({ verified: true, nextStep: '/' });
   } catch (err) {
     return apiError(err);

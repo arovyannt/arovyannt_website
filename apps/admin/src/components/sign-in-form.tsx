@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@arovyannt/ui';
@@ -66,17 +66,52 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [navStalledHref, setNavStalledHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(
     oauthError ? (OAUTH_ERROR_MESSAGES[oauthError] ?? GENERIC_OAUTH_PROVIDER_MESSAGE) : null,
   );
 
   const isAnyBusy = busy || googleBusy;
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
+
+  function scheduleGoogleRetryRecovery(message: string) {
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = setTimeout(() => {
+      navTimerRef.current = null;
+      setGoogleBusy(false);
+      setError(message);
+    }, 10_000);
+  }
+
+  function schedulePostAuthStallNotice(nextStep: string) {
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+    }
+    // Keep form locked after a 200 session-creation response so stalled client routing
+    // can never trigger a duplicate POST /api/auth/signin or parallel OAuth flow.
+    navTimerRef.current = setTimeout(() => {
+      navTimerRef.current = null;
+      setNavStalledHref(nextStep);
+    }, 10_000);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isAnyBusy) return;
     setError(null);
+    setNavStalledHref(null);
     setBusy(true);
+    let navigating = false;
     try {
       const res = await fetch('/api/auth/signin', {
         method: 'POST',
@@ -92,18 +127,23 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
         setError(json.error?.message ?? 'Invalid email or password.');
         return;
       }
+      navigating = true;
+      schedulePostAuthStallNotice(json.data.nextStep);
       router.push(json.data.nextStep);
       router.refresh();
     } catch {
       setError('Unable to reach authentication service.');
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+      }
     }
   }
 
   async function handleGoogleSignIn() {
     if (isAnyBusy) return;
     setError(null);
+    setNavStalledHref(null);
     setGoogleBusy(true);
     try {
       const res = await fetch('/api/auth/sign-in/social', {
@@ -123,6 +163,9 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
         setGoogleBusy(false);
         return;
       }
+      scheduleGoogleRetryRecovery(
+        'Redirect to Google took longer than expected. Please try again.',
+      );
       window.location.href = json.url;
     } catch {
       setError('Unable to initiate Google sign-in.');
@@ -133,8 +176,19 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
   return (
     <div className="flex flex-col gap-5">
       {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
+      {navStalledHref ? (
+        <NoticeBanner tone="info">
+          Sign-in succeeded, but automatic navigation took longer than expected.{' '}
+          <a
+            href={navStalledHref}
+            className="font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            Continue to verification
+          </a>
+        </NoticeBanner>
+      ) : null}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} aria-busy={isAnyBusy} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="signin-email" className="font-sans text-sm font-medium text-pine">
             Authorized email
@@ -146,6 +200,7 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
             autoComplete="username"
             required
             value={email}
+            readOnly={isAnyBusy}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@arovyannt.in"
             className="w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2.5 font-sans text-sm text-pine placeholder:text-text-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
@@ -171,6 +226,7 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
             autoComplete="current-password"
             required
             value={password}
+            readOnly={isAnyBusy}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2.5 font-sans text-sm text-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
           />
@@ -180,6 +236,7 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
           type="submit"
           variant="primary"
           disabled={isAnyBusy}
+          aria-busy={busy}
           className="w-full justify-center"
         >
           {busy ? 'Verifying…' : 'Continue to MFA verification'}
@@ -196,6 +253,7 @@ export function SignInForm({ googleConfigured }: { googleConfigured: boolean }) 
           <button
             type="button"
             disabled={isAnyBusy}
+            aria-busy={googleBusy}
             onClick={() => void handleGoogleSignIn()}
             className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-pill border border-border-subtle bg-surface-white px-5 py-2.5 font-sans text-sm font-semibold text-pine shadow-xs transition hover:bg-alabaster focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:cursor-not-allowed disabled:opacity-50"
           >

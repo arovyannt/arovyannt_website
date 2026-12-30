@@ -88,7 +88,87 @@ Executed guarded Preview-only CLI `apps/admin/scripts/provision-synthetic-previe
 - **Unchanged branches verified:** `development` (`24` tables, `5` roles, `23` perms, `10` policies, `10` users, `130` audit events, `marker=development`) and `production` (`br-dry-sea-bss9knj1`, `updated_at=2026-12-28T14:21:54Z`) untouched.
 
 - **Resend domain verification & external delivery (`D-35`, owner-verified 2026-12-30):** Subdomain **`notify.arovyannt.in`** verified in Resend (**Tokyo** region; narrow DNS exception — website domain `arovyannt.in` remains untouched, no further DNS changes required). Separate domain-restricted, sending-only **Development** and **Preview** API keys created. The new Development key was installed in `apps/admin/.env.local` (local Admin restarted) with sender `AROVYANNT Security <security@notify.arovyannt.in>`, and the **old Resend API key has been revoked by the owner**. Invitation delivery succeeded to two initial external Gmail recipients **and** a fresh invitation to a completely new external recipient using the new key (zero personal addresses/tokens/credentials recorded); **SPF, DKIM, and DMARC passed; TLS 1.3 observed**. **Open deliverability concern:** emails were classified as spam (exact cause unconfirmed — reassess after hosted HTTPS deployment). **Pending:** hosted Preview email verification (separate Preview key exists, unverified).
-- **Note on Batch C documentation checkpoint checks:** The Automated Checks table at the top records the historical `0eef23c` closure run (`13` KB docs / `235` files). Following `D-33` (`kb-hosting-and-portability`), `npm run check:kb` validates **`14` document(s), `14` unique ID(s), `0` errors** and `npm run check:secrets` inspects **`236` files, `0` findings**.
+
+## Batch C — Hosted Vercel Admin Preview Evidence (Owner-Verified 2026-12-30, Commit `c522bd7`)
+
+- **Hosted Deployment:** Independent Vercel Admin project deployed on Node.js `24.x` from `milestone-04` (`c522bd7`). Stable Preview URL: `https://arovyannt-admin-git-milestone-04-arovyannt.vercel.app`. Independent Preview auth & encryption secrets configured; Neon `preview` connected.
+- **Deployment Protection Verified:** All Deployments protection enabled; owner confirmed unauthenticated incognito gate on both Production and Preview URLs. Independent read-only probe confirmed `HTTP 302` → `vercel.com/sso-api` (`x-vercel-id: bom1::...`, `133–155 ms` edge TTFB).
+- **Owner-Confirmed Hosted Journeys (zero personal emails/tokens/secrets recorded):**
+  - Synthetic Preview `super_administrator` completed password sign-in, mandatory TOTP enrollment, and dashboard access.
+  - Owner allowlisted a controlled personal Google test account (Viewer role) exclusively for Preview acceptance, issued an invitation via Super Administrator, received it through the **separate Preview Resend API key**, and confirmed the link targeted the exact hosted HTTPS Preview URL.
+  - Accepted invitation, completed registration + mandatory TOTP enrollment, accessed Viewer dashboard with restricted navigation _(UI visibility only — server-side RBAC enforcement verified separately via automated tests)_, and signed out.
+  - Initiated **Sign in with Google**, selected the controlled identity, redirected to mandatory TOTP verification, intentionally submitted an invalid TOTP code → received branded inline validation error (no default Better Auth page), then submitted valid TOTP → dashboard access succeeded.
+- **Read-Only Preview DB Isolation Probe (2026-12-30):**
+  - Endpoint `ep-late-mode-bs4to48p-pooler.c-7.ap-southeast-1.aws.neon.tech` (`aws-ap-southeast-1`, `0.25–1 CU`, `suspend_timeout_seconds: 0` = default 5m auto-suspend), `SSLMODE=verify-full`.
+  - Local → Singapore connect `538 ms`; warm `SELECT 1` RTT `[78, 82, 76, 78, 77, 94] ms`.
+  - `environment.identity = {"appEnv":"preview"}`; `governance.operating_mode = {"mode":"initial_delivery"}`; `security.session_policy = {"absoluteExpiryHours":12,"freshAuthWindowMinutes":5,"inactivityTimeoutMinutes":15}` (legacy JSON compatible with `D-35`).
+  - Role `arovyannt_runtime_preview`: `rolsuper=false`, `rolinherit=false`, `rolcreatedb=false`, `rolcreaterole=false`, `rolbypassrls=false`, `INHERITED_MEMB=0`; `audit_events` grants **`["INSERT","SELECT"]`**.
+  - Counts: `24` tables, `5` roles, `23` permissions, `10` policies, `15` audit events. Enrolled accounts preserved untouched (`super_administrator` synthetic `two_factor_enabled=true`; controlled Viewer test account `two_factor_enabled=true`; remaining 6 synthetic accounts `two_factor_enabled=false`, incl. `3` directors).
+  - `production` branch (`br-dry-sea-bss9knj1`): `updated_at=2026-12-28T14:21:54Z`, `idle`, **untouched**.
+- **Hosted Regression Blockers / Pending:**
+  - Remaining owner-assisted hosted checks: correct-identity Google session-lock unlock (`AC-29`), live password-reset completion & old-session revocation (`AC-40`), 3-director quorum walkthrough, and hosted inbox/spam deliverability assessment (invitations continue arriving in Gmail Spam across independent recipients despite valid HTTPS links and passing SPF/DKIM/DMARC).
+  - Vercel Hobby commercial-use eligibility (`D-32`/`D-34`) remains unresolved.
+
+## Batch C — Hosted Region Alignment Benchmarks (Phase A `iad1` vs Phase B `sin1`, 2026-12-30, Commit `c522bd7`)
+
+- **Automation access & security checks (both runs):** Vercel Protection Bypass secret loaded strictly from gitignored `0600` file `apps/admin/.env.preview-automation.local` (never logged or forwarded to external origins). Unauthenticated requests without bypass returned `HTTP 302` → `vercel.com/sso-api`; bypass without app session returned `401` on all 6 `/api/admin/*` endpoints and `307 → /sign-in` on all 6 Admin pages; `X-Robots-Tag: noindex, nofollow, noarchive`, `env=preview`, `db=ok`.
+- **Execution region verified via `x-vercel-id`:** Phase A = **`bom1::iad1::`** (Washington, D.C. vs Neon `aws-ap-southeast-1` Singapore) → Phase B = **`bom1::sin1::`** (Singapore, sole Function Region redeployed on `c522bd7`). Total benchmark script wall-clock dropped **`3m 41s` → `17s`**.
+- **Test account:** Synthetic `director-p1@test.arovyannt.invalid` (TOTP secret stored strictly in gitignored `0600` `apps/admin/.env.preview-mfa-test.local`; clean sign-out after each run). Owner-enrolled `superadmin-p` and controlled personal Viewer accounts remained completely untouched.
+
+| Endpoint / Flow                              | Sample Size (`n`) | Phase A `iad1` TTFB (ms) | Phase B `sin1` TTFB (ms) | Delta (ms) | Change |
+| -------------------------------------------- | ----------------: | -----------------------: | -----------------------: | ---------: | -----: |
+| `GET /api/health` (run 1, first hit)         |                 1 |                    3,491 |                      951 |     −2,540 | −72.8% |
+| `GET /api/health` (run 2, first hit)         |                 1 |                    2,820 |                      136 |     −2,684 | −95.2% |
+| `GET /api/health` (warm median)              |                 5 |                      688 |                      130 |       −558 | −81.1% |
+| `GET /sign-in` (no DB, warm median)          |                 5 |                      263 |                      135 |       −128 | −48.7% |
+| `POST /api/auth/signin` (enrolled branch)    |                 1 |                    2,513 |                      324 |     −2,189 | −87.1% |
+| `POST /api/auth/mfa/enroll` (10 seq inserts) |                 1 |                    6,863 |           _(not re-run)_ |          — |      — |
+| `POST /api/auth/mfa/verify`                  |                 1 |                    4,138 |                      157 |     −3,981 | −96.2% |
+| `GET /` Overview (first hit)                 |                 1 |                    4,909 |                      372 |     −4,537 | −92.4% |
+| `GET /` Overview (warm median)               |                 5 |                    3,354 |                      171 |     −3,183 | −94.9% |
+| `GET /access` (warm median)                  |                 5 |                    3,297 |                      154 |     −3,143 | −95.3% |
+| `GET /governance` (warm median)              |                 5 |                    3,715 |                      162 |     −3,553 | −95.6% |
+| `GET /audit` (warm median)                   |                 5 |                    3,490 |                      179 |     −3,311 | −94.9% |
+| `GET /notifications` (warm median)           |                 5 |                    3,738 |                      179 |     −3,559 | −95.2% |
+| `GET /security` (first hit)                  |                 1 |                    6,429 |                      204 |     −6,225 | −96.8% |
+| `GET /security` (warm median)                |                 5 |                    5,069 |                      184 |     −4,885 | −96.4% |
+| `GET /api/admin/overview` (first hit)        |                 1 |                    7,827 |                      243 |     −7,584 | −96.9% |
+| `GET /api/admin/overview` (warm median)      |                 3 |                    4,073 |                      149 |     −3,924 | −96.3% |
+| `GET /api/admin/security` (warm median)      |                 3 |                    3,949 |                      165 |     −3,784 | −95.8% |
+| `GET /api/admin/governance` (warm median)    |                 3 |                    4,291 |                      155 |     −4,136 | −96.4% |
+| `POST /api/auth/signout`                     |                 1 |                    3,036 |                      161 |     −2,875 | −94.7% |
+
+- **Raw Phase B warm samples (ms):** `health` `[136, 168, 130, 124, 130]`; `sign-in` `[151, 127, 132, 137, 135]`; `overview` `[249, 171, 173, 148, 151]`; `access` `[149, 154, 183, 185, 147]`; `governance` `[170, 166, 159, 147, 162]`; `audit` `[185, 179, 149, 191, 153]`; `notifications` `[172, 179, 242, 181, 177]`; `security` `[184, 181, 161, 185, 186]`; `api/overview` `[141, 153, 149]`; `api/security` `[171, 150, 165]`; `api/governance` `[137, 187, 155]`.
+- **Statistical & methodology caveats:**
+  - `p95` is **not** statistically reliable at `n=3` or `n=5`; medians and raw sample arrays are reported instead.
+  - First-hit timings reflect observed first requests in each run and must **not** be conflated with verified cold starts (Vercel/Neon warm state cannot be guaranteed without dedicated cold-instance isolation).
+  - Phase A `POST /api/auth/signin` pre-enrollment branch (`2,687 ms`) was **not** averaged with the enrolled `/mfa/verify` branch (`2,513 ms`).
+- **Remaining post-deploy measurements (not yet executed):**
+  - `POST /api/auth/mfa/enroll` under `sin1` (skipped in Phase B to avoid resetting `director-p1` enrollment).
+  - Neon suspended-compute wake-up latency (after 5-minute idle auto-suspend on `free_v3`).
+  - **Hosted Phase C latency delta** — Phase C optimizations below are locally implemented and unit/integration-verified only; **no hosted Phase C speedup is claimed until re-measured after deployment**.
+
+## Batch C — Phase C Targeted Application Optimizations (Local Only, Not Yet Deployed)
+
+- **Query-count reductions (verified locally via Drizzle query logger on PGlite + source inspection):**
+
+| Code Path                                            | Before (Queries / Round-Trips)                         | After (Queries / Round-Trips)                       | Security Semantics Preserved                                                    |
+| ---------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `evaluateAdminSession` (`touchActivity: false`)      | 8 sequential queries (8 waves)                         | **5 queries (3 waves)** — single JOIN + parallel    | Live DB read every request; zero cross-request cache; deny/lock/revoked intact  |
+| `evaluateAdminSession` (`touchActivity: true`)       | 10 sequential queries (10 waves)                       | **7 queries (4 waves)** — parallel activity write   | Same immediate suspension, allowlist, lock & `D-35` tiered freshness rules      |
+| `POST /api/admin/{access,governance,security}`       | 2× `evaluateAdminSession` (**20** guard queries)       | 1× `requireApiAuth` + `assertGuardAccess` (**7**)   | Exact CSRF, permission, `D-35` tier, fail-closed unclassified key + audit log   |
+| `GET /security` page                                 | `requireAdminPage` + dup guard + dup policy            | Single `getAdminGuardForRequest` (`cache()`)        | Per-RSC-render memoization only; live `sessionId`, `policy`, `twoFactorEnabled` |
+| Unread badge (`server-guard`, `/api/admin/overview`) | `listNotificationsForUser` (50-row + count + backfill) | `countUnreadNotificationsForUser` (**1 read-only**) | Identical orphan-exclusion filter; zero backfill writes on unrelated pages      |
+| `GET /` & `GET /api/admin/overview` readiness        | Extra `checkDatabaseReadiness()` query                 | Removed (`getDb()` enforces env marker + live SQL)  | Fail-closed `environment.identity` verification preserved on `getDb()`          |
+| `finalizeTotpEnrollment` & `regenerateRecoveryCodes` | 10 sequential `INSERT`s inside transaction             | **1 batched `INSERT`** inside same transaction      | 10 CSPRNG codes, HMAC hashing, atomic delete+insert, single-use replay guard    |
+| `POST /api/auth/mfa/verify`                          | Re-queried `policy` & `actorRole`                      | Reuses `guard.policy` & `guard.roles[0]`            | TOTP replay prevention, failure counter, lockout & audit logging unchanged      |
+
+- **Connection pool audit (`packages/db/src/client.ts`):** Verified clean (`globalThis.__arovyanntDbHandle`, `max: 10`, `idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: 10_000`, `ssl: { rejectUnauthorized: true }`, zero provider-specific coupling per `D-33`). Left untouched.
+- **UX & duplicate-submission hardening:** Added branded accessible `apps/admin/src/app/loading.tsx` skeleton (`role="status"`, `aria-live="polite"`, `motion-safe:animate-pulse`, locked palette), derived navigation pending indicator in `admin-shell.tsx` (zero `setState` in `useEffect`), and post-success navigation locks in `sign-in-form.tsx`, `mfa-verify-form.tsx`, `mfa-enroll-form.tsx`, and `session-locked-form.tsx` (controls stay permanently locked after `200` success so stalled client routing cannot resubmit a consumed single-use TOTP/recovery code or repeat sign-in/sign-out; after `10s`, a non-mutating **Continue** link appears instead). Conditional SQL guards (`AND locked_at IS NULL`, `AND status = 'active'`) added to `evaluateAdminSession` activity updates.
+- **Phase C final pre-commit validation results:** `format:check` **PASS**, `lint` **PASS** (0 errors/warnings), `typecheck` **PASS** (root + `web` + `admin`), `npm test` **PASS** (`16/16` files, **`42/42` tests** in `7.94s`, incl. `auth-forms-pending.test.tsx` `6/6` and `phase-c-perf.test.ts` `3/3`), `check:kb` **PASS** (`14/14` docs, 0 errors), `check:secrets` **PASS** (`240` files, 0 findings), `git diff --check` **PASS**, isolated `build:e2e` **PASS** (`web` 4 routes / `admin` 30 routes), client-bundle secret scan **PASS** (`NO_SECRETS_IN_CLIENT_BUNDLES`), Playwright **Chromium `13/13`** (`26.9s`) and **WebKit `13/13`** (`30.8s`).
+- **Remaining limitations / not verified:** Playwright Firefox (known macOS `27.2.1` crash), physical iOS/Android devices (`E11`), manual screen-reader pass, SC 2.2.2 exception `D-28` (review M11 — full WCAG 2.2 AA compliance is **not** claimed), hosted Phase C latency delta (must be re-measured after deployment), `POST /api/auth/mfa/enroll` under `sin1`, Neon idle compute wake-up latency, Gmail Spam deliverability on `notify.arovyannt.in`, remaining owner-assisted hosted checks (`AC-29`, `AC-40`, 3-director quorum walkthrough), `D-13` `develop` transition, and unresolved Vercel Hobby commercial-use eligibility (`D-32`/`D-34`).
+
+- **Note on Batch C documentation checkpoint checks:** The Automated Checks table at the top records the historical `0eef23c` closure run (`13` KB docs / `235` files). Following `D-33` (`kb-hosting-and-portability`) and `D-35` (`reauth-policy-d35.test.ts`), `npm run check:kb` validates **`14` document(s), `14` unique ID(s), `0` errors** and `npm run check:secrets` inspects **`237` files, `0` findings**.
 
 ## Artifacts Captured (Latest Batch B Run)
 

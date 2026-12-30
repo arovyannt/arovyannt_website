@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Lock } from 'lucide-react';
 import { Button } from '@arovyannt/ui';
@@ -61,18 +61,42 @@ export function SessionLockedForm({
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [navStalledHref, setNavStalledHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(
     urlError ? (REAUTH_ERROR_MESSAGES[urlError] ?? REAUTH_ERROR_MESSAGES.oauth_error!) : null,
   );
 
   const isAnyBusy = busy || googleBusy;
   const canUseGoogleReauth = hasGoogle && googleConfigured;
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
+
+  function schedulePostActionStallNotice(targetHref: string) {
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+    }
+    // Keep controls permanently locked after a confirmed unlock or sign-out so stalled client
+    // routing cannot resubmit a consumed single-use TOTP code or repeat the mutation.
+    navTimerRef.current = setTimeout(() => {
+      navTimerRef.current = null;
+      setNavStalledHref(targetHref);
+    }, 10_000);
+  }
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     if (isAnyBusy) return;
     setError(null);
+    setNavStalledHref(null);
     setBusy(true);
+    let navigating = false;
     try {
       const res = await fetch('/api/auth/reauth', {
         method: 'POST',
@@ -84,16 +108,23 @@ export function SessionLockedForm({
         setError(json.error?.message ?? 'Re-authentication failed.');
         return;
       }
+      navigating = true;
+      schedulePostActionStallNotice('/');
       router.push('/');
       router.refresh();
+    } catch {
+      setError('Unable to reach authentication service.');
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+      }
     }
   }
 
   async function handleGoogleReauth() {
     if (isAnyBusy) return;
     setError(null);
+    setNavStalledHref(null);
     setGoogleBusy(true);
     try {
       const prep = await fetch('/api/auth/reauth/google', { method: 'POST' });
@@ -118,6 +149,14 @@ export function SessionLockedForm({
         setGoogleBusy(false);
         return;
       }
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
+        setGoogleBusy(false);
+        setError('Redirect to Google took longer than expected. Please try again.');
+      }, 10_000);
       window.location.href = json.url;
     } catch {
       setError('Unable to reach authentication service.');
@@ -126,10 +165,17 @@ export function SessionLockedForm({
   }
 
   async function performSignOut() {
-    await fetch('/api/auth/signout', { method: 'POST' });
-    setSignOutOpen(false);
-    router.push('/sign-in');
-    router.refresh();
+    if (isAnyBusy) return;
+    setBusy(true);
+    setNavStalledHref(null);
+    try {
+      await fetch('/api/auth/signout', { method: 'POST' });
+    } finally {
+      setSignOutOpen(false);
+      schedulePostActionStallNotice('/sign-in');
+      router.push('/sign-in');
+      router.refresh();
+    }
   }
 
   return (
@@ -155,9 +201,20 @@ export function SessionLockedForm({
       </div>
 
       {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
+      {navStalledHref ? (
+        <NoticeBanner tone="info">
+          Action completed, but automatic navigation took longer than expected.{' '}
+          <a
+            href={navStalledHref}
+            className="font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            Continue
+          </a>
+        </NoticeBanner>
+      ) : null}
 
       {hasPassword ? (
-        <form onSubmit={handleUnlock} className="flex flex-col gap-4">
+        <form onSubmit={handleUnlock} aria-busy={isAnyBusy} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="unlock-password" className="font-sans text-sm font-medium text-pine">
               Password
@@ -167,6 +224,7 @@ export function SessionLockedForm({
               type="password"
               autoComplete="current-password"
               required
+              readOnly={isAnyBusy}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2.5 font-sans text-sm text-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
@@ -185,6 +243,7 @@ export function SessionLockedForm({
               maxLength={6}
               autoComplete="one-time-code"
               required
+              readOnly={isAnyBusy}
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               className="w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2.5 font-sans text-sm tracking-[0.25em] text-pine tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
@@ -195,6 +254,7 @@ export function SessionLockedForm({
             type="submit"
             variant="primary"
             disabled={isAnyBusy}
+            aria-busy={busy}
             className="w-full justify-center"
           >
             {busy ? 'Verifying…' : 'Unlock session'}
@@ -214,6 +274,7 @@ export function SessionLockedForm({
           <button
             type="button"
             disabled={isAnyBusy}
+            aria-busy={googleBusy}
             onClick={() => void handleGoogleReauth()}
             className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-pill border border-border-subtle bg-surface-white px-5 py-2.5 font-sans text-sm font-semibold text-pine shadow-xs transition hover:bg-alabaster focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -228,8 +289,9 @@ export function SessionLockedForm({
 
       <button
         type="button"
+        disabled={isAnyBusy}
         onClick={() => setSignOutOpen(true)}
-        className="font-sans text-xs font-medium text-text-secondary underline-offset-4 hover:text-pine hover:underline"
+        className="font-sans text-xs font-medium text-text-secondary underline-offset-4 hover:text-pine hover:underline disabled:cursor-not-allowed disabled:opacity-50"
       >
         Sign out completely
       </button>

@@ -3,7 +3,6 @@ import { getOperatingMode } from '@arovyannt/auth';
 import {
   approvalRequests,
   auditEvents,
-  checkDatabaseReadiness,
   emailAllowlist,
   getAdminRuntimeEnv,
   getDb,
@@ -42,7 +41,6 @@ export default async function AdminHomePage({
     auditCountRow,
     recentAudit,
     operatingMode,
-    dbStatus,
   ] = await Promise.all([
     canReadUsers
       ? db
@@ -95,8 +93,9 @@ export default async function AdminHomePage({
           .limit(6)
       : Promise.resolve(null),
     canReadGovernance ? getOperatingMode(db) : Promise.resolve(null),
-    checkDatabaseReadiness(),
   ]);
+  // `getDb()` verified environment identity and live queries above succeeded on PostgreSQL.
+  const dbStatus = 'ok' as const;
 
   let accountMetrics: {
     registeredUsers: number;

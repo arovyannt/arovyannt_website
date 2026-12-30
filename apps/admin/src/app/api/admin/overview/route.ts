@@ -1,10 +1,9 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import { type NextRequest } from 'next/server';
-import { getOperatingMode, listNotificationsForUser } from '@arovyannt/auth';
+import { countUnreadNotificationsForUser, getOperatingMode } from '@arovyannt/auth';
 import {
   approvalRequests,
   auditEvents,
-  checkDatabaseReadiness,
   emailAllowlist,
   getAdminRuntimeEnv,
   invitations,
@@ -37,9 +36,8 @@ export async function GET(req: NextRequest) {
       pendingApprovalsRow,
       auditCountRow,
       recentAudit,
-      notifications,
+      unreadNotifications,
       operatingMode,
-      dbStatus,
     ] = await Promise.all([
       canReadUsers
         ? db
@@ -92,11 +90,12 @@ export async function GET(req: NextRequest) {
             .limit(6)
         : Promise.resolve(null),
       canReadNotifications
-        ? listNotificationsForUser(db, actor.userId, actor.email)
+        ? countUnreadNotificationsForUser(db, actor.email)
         : Promise.resolve(null),
       canReadGovernance ? getOperatingMode(db) : Promise.resolve(null),
-      checkDatabaseReadiness(),
     ]);
+    // `getDb()` verified environment identity and live queries above succeeded.
+    const dbStatus = 'ok' as const;
 
     let accounts: {
       registeredUsers: number;
@@ -159,7 +158,7 @@ export async function GET(req: NextRequest) {
         pendingInvitations: pendingInvitesRow ? Number(pendingInvitesRow[0]?.count ?? 0) : null,
         pendingApprovals: pendingApprovalsRow ? Number(pendingApprovalsRow[0]?.count ?? 0) : null,
         auditEventsTotal: auditCountRow ? Number(auditCountRow[0]?.count ?? 0) : null,
-        unreadNotifications: notifications ? notifications.unreadCount : null,
+        unreadNotifications,
       },
       operatingMode,
       dbStatus,

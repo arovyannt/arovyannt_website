@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -58,6 +58,43 @@ export function AdminShell({ user, children }: AdminShellProps) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [navIntent, setNavIntent] = useState<{ targetHref: string; fromPathname: string } | null>(
+    null,
+  );
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pendingHref =
+    navIntent && navIntent.fromPathname === pathname && navIntent.targetHref !== pathname
+      ? navIntent.targetHref
+      : null;
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleNavClick(e: MouseEvent<HTMLAnchorElement>, href: string) {
+    setMobileOpen(false);
+    // Ignore modified or non-primary clicks (new tab/window).
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+    if (pathname === href) {
+      setNavIntent(null);
+      return;
+    }
+    setNavIntent({ targetHref: href, fromPathname: pathname });
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+    }
+    pendingTimerRef.current = setTimeout(() => {
+      setNavIntent(null);
+      pendingTimerRef.current = null;
+    }, 10_000);
+  }
 
   const visibleNav = NAV_ITEMS.filter((item) => user.permissions.includes(item.permission));
   const canReadNotifications = user.permissions.includes('notifications:read');
@@ -83,7 +120,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
         <div className="flex items-center justify-between border-b border-alabaster/10 px-4 py-4">
           <Link
             href="/"
-            onClick={() => setMobileOpen(false)}
+            onClick={(e) => handleNavClick(e, '/')}
             className="flex items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
           >
             <BrandEmblem size={36} priority alt="AROVYANNT emblem" />
@@ -114,21 +151,31 @@ export function AdminShell({ user, children }: AdminShellProps) {
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+            const isPending = pendingHref === item.href && !active;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setMobileOpen(false)}
+                aria-busy={isPending ? true : undefined}
+                onClick={(e) => handleNavClick(e, item.href)}
                 className={`flex items-center justify-between rounded-sm px-3 py-2.5 font-sans text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold ${
                   active
                     ? 'border-l-2 border-gold bg-pine-hover text-alabaster'
-                    : 'text-alabaster/85 hover:bg-pine-hover hover:text-alabaster'
+                    : isPending
+                      ? 'border-l-2 border-mint bg-pine-hover/70 text-alabaster'
+                      : 'text-alabaster/85 hover:bg-pine-hover hover:text-alabaster'
                 }`}
               >
                 <span className="flex items-center gap-3">
                   <Icon
-                    className={`size-4 shrink-0 ${active ? 'text-gold' : 'text-mint'}`}
+                    className={`size-4 shrink-0 ${
+                      active
+                        ? 'text-gold'
+                        : isPending
+                          ? 'text-mint motion-safe:animate-pulse'
+                          : 'text-mint'
+                    }`}
                     aria-hidden="true"
                   />
                   <span>{item.label}</span>
@@ -192,6 +239,15 @@ export function AdminShell({ user, children }: AdminShellProps) {
 
       <div className="flex min-h-dvh min-w-0 flex-col lg:pl-64">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-border-subtle bg-surface-white/95 px-4 backdrop-blur-sm sm:px-6">
+          {pendingHref ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-gold/40 motion-safe:animate-pulse"
+            >
+              <span className="sr-only">Loading selected section…</span>
+            </div>
+          ) : null}
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -204,6 +260,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 font-sans text-xs">
               <Link
                 href="/"
+                onClick={(e) => handleNavClick(e, '/')}
                 className="font-medium text-text-secondary hover:text-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
               >
                 Admin
@@ -226,6 +283,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
             {canReadNotifications ? (
               <Link
                 href="/notifications"
+                onClick={(e) => handleNavClick(e, '/notifications')}
                 className="relative flex items-center gap-1.5 rounded-sm border border-border-subtle px-2.5 py-1.5 font-sans text-xs font-medium text-pine hover:bg-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
                 aria-label={`Notifications, ${user.unreadCount} unread`}
               >
@@ -241,6 +299,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
             {canManageSecurity ? (
               <Link
                 href="/security"
+                onClick={(e) => handleNavClick(e, '/security')}
                 className="hidden rounded-sm border border-border-subtle px-2.5 py-1.5 font-sans text-xs font-medium text-pine hover:bg-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:inline-block"
               >
                 {user.name}

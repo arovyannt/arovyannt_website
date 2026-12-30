@@ -35,32 +35,31 @@ export interface ActorContext {
 export async function getEffectivePermissions(
   db: AppDb,
   userId: string,
+  preloadedRoleKeys?: string[],
 ): Promise<Set<PermissionKey>> {
   const effective = new Set<PermissionKey>();
 
-  const assignedRoles = await db
-    .select({ roleKey: userRoles.roleKey })
-    .from(userRoles)
-    .where(eq(userRoles.userId, userId));
+  const roleKeys = preloadedRoleKeys ?? (await getUserRoles(db, userId));
 
-  for (const r of assignedRoles) {
-    const perms = await db
-      .select({ permissionKey: rolePermissions.permissionKey })
-      .from(rolePermissions)
-      .where(eq(rolePermissions.roleKey, r.roleKey));
-    for (const p of perms) {
-      effective.add(p.permissionKey as PermissionKey);
-    }
+  const [rolePerms, overrides] = await Promise.all([
+    roleKeys.length > 0
+      ? db
+          .select({ permissionKey: rolePermissions.permissionKey })
+          .from(rolePermissions)
+          .where(inArray(rolePermissions.roleKey, roleKeys))
+      : Promise.resolve([]),
+    db
+      .select({
+        permissionKey: userPermissions.permissionKey,
+        effect: userPermissions.effect,
+      })
+      .from(userPermissions)
+      .where(eq(userPermissions.userId, userId)),
+  ]);
+
+  for (const p of rolePerms) {
+    effective.add(p.permissionKey as PermissionKey);
   }
-
-  const overrides = await db
-    .select({
-      permissionKey: userPermissions.permissionKey,
-      effect: userPermissions.effect,
-    })
-    .from(userPermissions)
-    .where(eq(userPermissions.userId, userId));
-
   for (const ov of overrides) {
     if (ov.effect === 'grant') {
       effective.add(ov.permissionKey as PermissionKey);

@@ -65,13 +65,16 @@ After 15 minutes of inactivity, protected admin routes redirect to the full-page
 
 ## Managing Active Sessions
 
+- **Fresh server verification on every request:** Session status, allowlist validity, suspension state, and role/permission overrides are read live from PostgreSQL on every request (no cross-request authorization caching; server-render helpers only deduplicate work within a single render). Revoking a session, suspending a user, or adding a `deny` override takes effect on the very next request, and concurrent activity updates cannot revive revoked sessions or touch locked/suspended records.
+- **Duplicate-submission & stalled-navigation protection:** Authentication forms (`Sign in`, `MFA Verify`, and `MFA Enroll` confirmation) disable controls while requests and post-success navigation are pending. After a successful sign-in or MFA challenge, controls stay locked so a stalled client route transition cannot trigger duplicate session creation or resubmit a consumed single-use TOTP/recovery code; if navigation takes longer than 10 seconds, a safe **Continue** link appears instead.
+
 From **Security & Sessions**, you can:
 
 - Inspect all active sessions (session prefix, client IP/user-agent summary, last active time, expiry).
 - **Revoke** any other session immediately.
 - **Revoke other sessions** in one click while keeping your current session active.
 - **Sign out** of your current session (opens the branded confirmation dialog).
-- **Regenerate recovery codes** (requires fresh re-authentication and `I CONFIRM`; invalidates all previous recovery codes).
+- **Regenerate recovery codes** (requires fresh critical re-authentication and `I CONFIRM`; atomically deletes all previous codes and inserts 10 fresh hashed single-use codes inside a single database transaction).
 
 ## Rate Limiting & Recovery
 

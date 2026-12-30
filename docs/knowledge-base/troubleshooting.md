@@ -18,7 +18,7 @@ sources:
   - apps/admin/src/components/access-view.tsx
   - apps/admin/src/components/governance-view.tsx
   - packages/auth/src/session.ts
-lastVerified: 2026-12-28
+lastVerified: 2026-12-30
 keywords:
   - troubleshooting
   - error
@@ -39,7 +39,11 @@ If you are redirected to Overview with an access-denied notice, your role lacks 
 
 - Verify you are using an active, allowlisted email address.
 - Suspended or allowlist-revoked accounts receive the same generic error as invalid passwords to prevent enumeration.
-- If you forgot your password, use `/reset-password`. Note that email delivery in local development is simulated until Resend is configured.
+- If you forgot your password, use `/reset-password`. Note that email delivery in local development is simulated when `EMAIL_PROVIDER=local_test`; live environments configured with Resend send via the verified transactional subdomain (see [Notifications](./notifications.md)).
+
+## Frequently Asked Question: Sign-In or MFA Button Stays Disabled After Submitting
+
+After a successful password sign-in or MFA verification, the console intentionally keeps form buttons, tabs, and sign-out controls disabled while navigation completes. This prevents accidentally resubmitting a single-use TOTP code or recovery code (which would trigger a replay block or lockout counter). If automatic navigation takes longer than 10 seconds on a slow connection, use the **Continue to verification** / **Continue** link displayed in the banner — do not re-enter your code.
 
 ## TOTP Code Rejected or Locked
 

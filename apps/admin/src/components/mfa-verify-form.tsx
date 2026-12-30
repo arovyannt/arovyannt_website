@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@arovyannt/ui';
 import { SignOutDialog } from './sign-out-dialog';
@@ -17,12 +17,25 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [navStalledHref, setNavStalledHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
+    setNavStalledHref(null);
     setBusy(true);
+    let navigating = false;
     try {
       const res = await fetch('/api/auth/mfa/verify', {
         method: 'POST',
@@ -38,18 +51,47 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
         setError(json.error?.message ?? 'Verification failed.');
         return;
       }
-      router.push(json.data?.nextStep ?? '/');
+      const nextStep = json.data?.nextStep ?? '/';
+      navigating = true;
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+      // Keep verification controls permanently locked after 200 success so stalled client routing
+      // cannot resubmit a consumed single-use TOTP step or recovery code (replay/lockout risk).
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
+        setNavStalledHref(nextStep);
+      }, 10_000);
+      router.push(nextStep);
       router.refresh();
+    } catch {
+      setError('Unable to reach verification service.');
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+      }
     }
   }
 
   async function performSignOut() {
-    await fetch('/api/auth/signout', { method: 'POST' });
-    setSignOutOpen(false);
-    router.push('/sign-in');
-    router.refresh();
+    if (busy) return;
+    setBusy(true);
+    setNavStalledHref(null);
+    try {
+      await fetch('/api/auth/signout', { method: 'POST' });
+    } finally {
+      setSignOutOpen(false);
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+      // Keep controls locked after sign-out; surface a safe navigation link if routing stalls.
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
+        setNavStalledHref('/sign-in');
+      }, 10_000);
+      router.push('/sign-in');
+      router.refresh();
+    }
   }
 
   return (
@@ -74,13 +116,14 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
         <button
           type="button"
           role="tab"
+          disabled={busy}
           aria-selected={mode === 'totp'}
           onClick={() => {
             setMode('totp');
             setCode('');
             setError(null);
           }}
-          className={`rounded-sm px-3 py-1.5 font-sans text-xs font-semibold transition ${
+          className={`rounded-sm px-3 py-1.5 font-sans text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
             mode === 'totp' ? 'bg-surface-white text-pine shadow-xs' : 'text-text-secondary'
           }`}
         >
@@ -89,13 +132,14 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
         <button
           type="button"
           role="tab"
+          disabled={busy}
           aria-selected={mode === 'recovery'}
           onClick={() => {
             setMode('recovery');
             setCode('');
             setError(null);
           }}
-          className={`rounded-sm px-3 py-1.5 font-sans text-xs font-semibold transition ${
+          className={`rounded-sm px-3 py-1.5 font-sans text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
             mode === 'recovery' ? 'bg-surface-white text-pine shadow-xs' : 'text-text-secondary'
           }`}
         >
@@ -104,8 +148,19 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
       </div>
 
       {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
+      {navStalledHref ? (
+        <NoticeBanner tone="info">
+          Action completed, but automatic navigation took longer than expected.{' '}
+          <a
+            href={navStalledHref}
+            className="font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            Continue
+          </a>
+        </NoticeBanner>
+      ) : null}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} aria-busy={busy} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="mfa-verify-code" className="font-sans text-sm font-medium text-pine">
             {mode === 'totp' ? '6-digit TOTP code' : 'Single-use recovery code'}
@@ -116,6 +171,7 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
             inputMode={mode === 'totp' ? 'numeric' : 'text'}
             autoComplete="one-time-code"
             required
+            readOnly={busy}
             value={code}
             onChange={(e) =>
               setCode(
@@ -129,15 +185,22 @@ export function MfaVerifyForm({ email }: MfaVerifyFormProps) {
           />
         </div>
 
-        <Button type="submit" variant="primary" disabled={busy} className="w-full justify-center">
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={busy}
+          aria-busy={busy}
+          className="w-full justify-center"
+        >
           {busy ? 'Verifying…' : 'Verify & unlock console'}
         </Button>
       </form>
 
       <button
         type="button"
+        disabled={busy}
         onClick={() => setSignOutOpen(true)}
-        className="font-sans text-xs font-medium text-text-secondary underline-offset-4 hover:text-pine hover:underline"
+        className="font-sans text-xs font-medium text-text-secondary underline-offset-4 hover:text-pine hover:underline disabled:cursor-not-allowed disabled:opacity-50"
       >
         Sign out and switch account
       </button>

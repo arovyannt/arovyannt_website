@@ -24,7 +24,7 @@ import {
 } from '@arovyannt/contracts';
 import { approvalRequests, getAdminRuntimeEnv, governancePolicies } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
-import { apiError, apiOk, requireApiAuth } from '../../../../lib/admin-context';
+import { apiError, apiOk, assertGuardAccess, requireApiAuth } from '../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { db, actor } = await requireApiAuth(req);
+    const { db, actor, guard } = await requireApiAuth(req);
     const parsed = GovernanceMutationSchema.safeParse(await req.json());
     if (!parsed.success) {
       throw new AppError({
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
         .where(eq(approvalRequests.id, input.requestId))
         .limit(1);
       const isCriticalExec = !reqRow || reqRow.quorumRequired >= 2;
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'governance:requests:execute',
         operationKey: isCriticalExec
           ? 'governance.request.execute_critical'
@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'toggle_policy') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'governance:policies:manage',
         operationKey: 'governance.policy.toggle',
       });
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'update_threshold') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'governance:policies:manage',
         operationKey: 'governance.policy.threshold_update',
       });
@@ -201,7 +201,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (input.action === 'set_mode') {
-      await requireApiAuth(req, {
+      await assertGuardAccess(db, guard, actor, {
         permission: 'governance:mode:manage',
         operationKey: 'governance.mode.change',
       });

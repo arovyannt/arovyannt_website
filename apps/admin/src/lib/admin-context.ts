@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -28,6 +29,69 @@ export async function getAdminGuard(
   const token = await getCookieSessionToken();
   const result = await evaluateAdminSession(db, token, options);
   return { ...result, db };
+}
+
+/**
+ * Per-request (single RSC render) memoized session guard.
+ * React `cache()` is strictly scoped to the current Server Component render tree —
+ * ZERO cross-request or cross-user caching.
+ */
+export const getAdminGuardForRequest = cache(
+  async (): Promise<SessionGuardResult & { db: AppDb }> => {
+    return getAdminGuard({ touchActivity: true });
+  },
+);
+
+/**
+ * Enforces permission and D-35 tiered re-authentication against an already-resolved
+ * session guard so API mutation handlers never re-run the full session DB waterfall twice.
+ */
+export async function assertGuardAccess(
+  db: AppDb,
+  guard: SessionGuardResult,
+  actor: ActorContext,
+  options: {
+    permission?: PermissionKey;
+    requireFresh?: boolean | ReauthTier;
+    operationKey?: string;
+  },
+): Promise<void> {
+  if (options.operationKey !== undefined) {
+    const tier = getRequiredReauthTier(options.operationKey);
+    if (!isSessionFreshForOperation(guard, options.operationKey)) {
+      throw new AppError({
+        code: 'UNAUTHORIZED',
+        message:
+          tier === 'critical'
+            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
+            : 'Fresh re-authentication required for this operation.',
+        statusCode: 403,
+      });
+    }
+  } else if (options.requireFresh) {
+    // Boolean `true` and anything other than explicit `'routine'` ALWAYS enforces the stricter critical window.
+    const tier: ReauthTier = options.requireFresh === 'routine' ? 'routine' : 'critical';
+    if (!isSessionFreshForTier(guard, tier)) {
+      throw new AppError({
+        code: 'UNAUTHORIZED',
+        message:
+          tier === 'critical'
+            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
+            : 'Fresh re-authentication required for this operation.',
+        statusCode: 403,
+      });
+    }
+  }
+
+  if (options.permission) {
+    if (guard.permissions) {
+      if (!guard.permissions.has(options.permission)) {
+        await requirePermission(db, actor, options.permission);
+      }
+    } else {
+      await requirePermission(db, actor, options.permission);
+    }
+  }
 }
 
 /**
@@ -98,33 +162,6 @@ export async function requireApiAuth(
       statusCode: 401,
     });
   }
-  if (options.operationKey !== undefined) {
-    const tier = getRequiredReauthTier(options.operationKey);
-    if (!isSessionFreshForOperation(guard, options.operationKey)) {
-      throw new AppError({
-        code: 'UNAUTHORIZED',
-        message:
-          tier === 'critical'
-            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
-            : 'Fresh re-authentication required for this operation.',
-        statusCode: 403,
-      });
-    }
-  } else if (options.requireFresh) {
-    // Boolean `true` and anything other than explicit `'routine'` ALWAYS enforces the stricter critical window.
-    const tier: ReauthTier = options.requireFresh === 'routine' ? 'routine' : 'critical';
-    if (!isSessionFreshForTier(guard, tier)) {
-      throw new AppError({
-        code: 'UNAUTHORIZED',
-        message:
-          tier === 'critical'
-            ? 'Fresh critical re-authentication (5-minute window) required for this operation.'
-            : 'Fresh re-authentication required for this operation.',
-        statusCode: 403,
-      });
-    }
-  }
-
   const actor: ActorContext = {
     userId: guard.userId,
     email: guard.email,
@@ -132,9 +169,7 @@ export async function requireApiAuth(
     correlationId: req.headers.get('x-correlation-id') ?? createCorrelationId(),
   };
 
-  if (options.permission) {
-    await requirePermission(guard.db, actor, options.permission);
-  }
+  await assertGuardAccess(guard.db, guard, actor, options);
 
   return { db: guard.db, actor, guard };
 }

@@ -1,15 +1,17 @@
 import 'server-only';
 import { redirect } from 'next/navigation';
 import type { PermissionKey } from '@arovyannt/contracts';
-import { listNotificationsForUser } from '@arovyannt/auth';
-import { getAdminGuard } from './admin-context';
+import { countUnreadNotificationsForUser, type EffectiveSessionPolicy } from '@arovyannt/auth';
+import { getAdminGuard, getAdminGuardForRequest } from './admin-context';
 
 export interface VerifiedAdminSession {
+  sessionId: string;
   userId: string;
   email: string;
   name: string;
   roles: string[];
   permissions: PermissionKey[];
+  twoFactorEnabled: boolean;
   /** Fail-closed alias equal to `isCriticalFresh` (5-minute default). */
   isFresh: boolean;
   isRoutineFresh: boolean;
@@ -18,6 +20,7 @@ export interface VerifiedAdminSession {
     routineMinutes: number;
     criticalMinutes: number;
   };
+  policy?: EffectiveSessionPolicy;
   unreadCount: number;
 }
 
@@ -29,7 +32,10 @@ export async function requireAdminPage(
   permission?: PermissionKey,
   options: { touchActivity?: boolean } = {},
 ): Promise<VerifiedAdminSession> {
-  const guard = await getAdminGuard({ touchActivity: options.touchActivity ?? true });
+  const guard =
+    options.touchActivity === false
+      ? await getAdminGuard({ touchActivity: false })
+      : await getAdminGuardForRequest();
 
   if (guard.status === 'locked') {
     redirect('/session-locked');
@@ -49,14 +55,18 @@ export async function requireAdminPage(
     redirect('/?denied=1');
   }
 
-  const inbox = await listNotificationsForUser(guard.db, guard.userId, guard.email);
+  const unreadCount = perms.includes('notifications:read')
+    ? await countUnreadNotificationsForUser(guard.db, guard.email)
+    : 0;
 
   return {
+    sessionId: guard.sessionId ?? '',
     userId: guard.userId,
     email: guard.email,
     name: guard.name ?? guard.email,
     roles: guard.roles ?? [],
     permissions: perms,
+    twoFactorEnabled: Boolean(guard.twoFactorEnabled),
     isFresh: Boolean(guard.isCriticalFresh),
     isRoutineFresh: Boolean(guard.isRoutineFresh),
     isCriticalFresh: Boolean(guard.isCriticalFresh),
@@ -64,6 +74,7 @@ export async function requireAdminPage(
       routineMinutes: guard.policy?.routineFreshAuthWindowMinutes ?? 40,
       criticalMinutes: guard.policy?.criticalFreshAuthWindowMinutes ?? 5,
     },
-    unreadCount: inbox.unreadCount,
+    policy: guard.policy,
+    unreadCount,
   };
 }

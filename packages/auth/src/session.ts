@@ -1,6 +1,6 @@
 import 'server-only';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import {
   ROLE_LABELS,
   SESSION_POLICY,
@@ -327,100 +327,123 @@ export async function evaluateAdminSession(
   const now = new Date(nowMs);
   const tokenHash = sha256Hex(rawToken);
 
-  const [ses] = await db.select().from(sessions).where(eq(sessions.token, tokenHash)).limit(1);
-  if (!ses) return { status: 'unauthenticated' };
+  // Single JOIN loads session, user, and allowlist together alongside session policy.
+  const [joinedRows, policy] = await Promise.all([
+    db
+      .select({
+        sesId: sessions.id,
+        sesUserId: sessions.userId,
+        sesExpiresAt: sessions.expiresAt,
+        sesMfaVerifiedAt: sessions.mfaVerifiedAt,
+        sesLastActiveAt: sessions.lastActiveAt,
+        sesLockedAt: sessions.lockedAt,
+        sesFreshUntil: sessions.freshUntil,
+        userId: users.id,
+        userEmail: users.email,
+        userName: users.name,
+        userStatus: users.status,
+        userTwoFactorEnabled: users.twoFactorEnabled,
+        allowStatus: emailAllowlist.status,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .leftJoin(emailAllowlist, sql`lower(${users.email}) = lower(${emailAllowlist.email})`)
+      .where(eq(sessions.token, tokenHash))
+      .limit(1),
+    getEffectiveSessionPolicy(db),
+  ]);
 
-  if (ses.expiresAt.getTime() <= nowMs) {
-    await db.delete(sessions).where(eq(sessions.id, ses.id));
+  const row = joinedRows[0];
+  if (!row) return { status: 'unauthenticated' };
+
+  if (row.sesExpiresAt.getTime() <= nowMs) {
+    await db.delete(sessions).where(eq(sessions.id, row.sesId));
     return { status: 'expired' };
   }
 
-  const [user] = await db.select().from(users).where(eq(users.id, ses.userId)).limit(1);
-  if (!user) return { status: 'unauthenticated' };
-
-  if (user.status !== 'active') {
-    await db.delete(sessions).where(eq(sessions.userId, user.id));
+  if (row.userStatus !== 'active') {
+    await db.delete(sessions).where(eq(sessions.userId, row.userId));
     return { status: 'suspended' };
   }
 
-  const [allow] = await db
-    .select()
-    .from(emailAllowlist)
-    .where(eq(emailAllowlist.email, user.email.toLowerCase()))
-    .limit(1);
-  if (!allow || allow.status !== 'allowed') {
+  if (!row.allowStatus || row.allowStatus !== 'allowed') {
     return { status: 'not_allowlisted' };
   }
 
-  const policy = await getEffectiveSessionPolicy(db);
-
   // Server-enforced inactivity lock (background refreshes must pass touchActivity: false).
   // Locking explicitly clears cached re-authentication (`freshUntil = null`).
-  const inactiveMs = nowMs - ses.lastActiveAt.getTime();
-  if (ses.lockedAt || inactiveMs > policy.inactivityTimeoutMs) {
-    if (!ses.lockedAt || ses.freshUntil !== null) {
+  const inactiveMs = nowMs - row.sesLastActiveAt.getTime();
+  if (row.sesLockedAt || inactiveMs > policy.inactivityTimeoutMs) {
+    if (!row.sesLockedAt || row.sesFreshUntil !== null) {
       await db
         .update(sessions)
-        .set({ lockedAt: ses.lockedAt ?? now, freshUntil: null, updatedAt: now })
-        .where(eq(sessions.id, ses.id));
+        .set({ lockedAt: row.sesLockedAt ?? now, freshUntil: null, updatedAt: now })
+        .where(eq(sessions.id, row.sesId));
     }
     return {
       status: 'locked',
-      sessionId: ses.id,
-      userId: user.id,
-      email: user.email,
-      name: user.name,
+      sessionId: row.sesId,
+      userId: row.userId,
+      email: row.userEmail,
+      name: row.userName,
       isFresh: false,
       isRoutineFresh: false,
       isCriticalFresh: false,
       routineFreshUntil: null,
       criticalFreshUntil: null,
       policy,
-      twoFactorEnabled: user.twoFactorEnabled,
+      twoFactorEnabled: row.userTwoFactorEnabled,
     };
   }
 
-  const rolesList = await getUserRoles(db, user.id);
-  const perms = await getEffectivePermissions(db, user.id);
+  const rolesList = await getUserRoles(db, row.userId);
+  const perms = await getEffectivePermissions(db, row.userId, rolesList);
 
   // Mandatory MFA gate — cannot be bypassed by Google OAuth or missing enrollment.
-  if (!user.twoFactorEnabled) {
+  if (!row.userTwoFactorEnabled) {
     return {
       status: 'mfa_enroll_required',
-      sessionId: ses.id,
-      userId: user.id,
-      email: user.email,
-      name: user.name,
+      sessionId: row.sesId,
+      userId: row.userId,
+      email: row.userEmail,
+      name: row.userName,
       roles: rolesList,
       permissions: perms,
+      policy,
       twoFactorEnabled: false,
     };
   }
 
-  if (!ses.mfaVerifiedAt) {
+  if (!row.sesMfaVerifiedAt) {
     return {
       status: 'mfa_verify_required',
-      sessionId: ses.id,
-      userId: user.id,
-      email: user.email,
-      name: user.name,
+      sessionId: row.sesId,
+      userId: row.userId,
+      email: row.userEmail,
+      name: row.userName,
       roles: rolesList,
       permissions: perms,
+      policy,
       twoFactorEnabled: true,
     };
   }
 
   if (options.touchActivity !== false) {
-    await db
-      .update(sessions)
-      .set({ lastActiveAt: now, updatedAt: now })
-      .where(eq(sessions.id, ses.id));
-    await db.update(users).set({ lastActivityAt: now }).where(eq(users.id, user.id));
+    await Promise.all([
+      db
+        .update(sessions)
+        .set({ lastActiveAt: now, updatedAt: now })
+        .where(and(eq(sessions.id, row.sesId), isNull(sessions.lockedAt))),
+      db
+        .update(users)
+        .set({ lastActivityAt: now })
+        .where(and(eq(users.id, row.userId), eq(users.status, 'active'))),
+    ]);
   }
 
-  const baseMs = ses.mfaVerifiedAt.getTime();
-  const capMs = ses.freshUntil?.getTime() ?? 0;
-  const hasFreshAnchor = Boolean(ses.freshUntil && !ses.lockedAt);
+  const baseMs = row.sesMfaVerifiedAt.getTime();
+  const capMs = row.sesFreshUntil?.getTime() ?? 0;
+  const hasFreshAnchor = Boolean(row.sesFreshUntil && !row.sesLockedAt);
   const criticalExpiryMs = hasFreshAnchor
     ? Math.min(capMs, baseMs + policy.criticalFreshAuthWindowMs)
     : 0;
@@ -432,10 +455,10 @@ export async function evaluateAdminSession(
 
   return {
     status: 'ok',
-    sessionId: ses.id,
-    userId: user.id,
-    email: user.email,
-    name: user.name,
+    sessionId: row.sesId,
+    userId: row.userId,
+    email: row.userEmail,
+    name: row.userName,
     roles: rolesList,
     permissions: perms,
     // Fail-closed default alias equals the stricter critical window (5-minute default).
@@ -719,13 +742,13 @@ export async function finalizeTotpEnrollment(
       .where(eq(users.id, userId));
 
     await tx.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, userId));
-    for (const code of recoveryCodes) {
-      await tx.insert(mfaRecoveryCodes).values({
+    await tx.insert(mfaRecoveryCodes).values(
+      recoveryCodes.map((code) => ({
         id: `rc_${crypto.randomUUID().replace(/-/g, '')}`,
         userId,
         codeHash: hashRecoveryCode(code, encKey),
-      });
-    }
+      })),
+    );
 
     await tx
       .update(sessions)
@@ -757,6 +780,7 @@ export async function verifyTotpForUser(
   userId: string,
   submittedCode: string,
   nowMs: number = Date.now(),
+  context?: { policy?: EffectiveSessionPolicy; actorRole?: string },
 ): Promise<{ matchedStep: number }> {
   const [record] = await db.select().from(twoFactor).where(eq(twoFactor.userId, userId)).limit(1);
   if (!record || !record.verified) {
@@ -780,8 +804,8 @@ export async function verifyTotpForUser(
     lastUsedStep: record.lastUsedTotpStep,
   });
 
-  const policy = await getEffectiveSessionPolicy(db);
   if (!check.valid || check.matchedStep === null) {
+    const policy = context?.policy ?? (await getEffectiveSessionPolicy(db));
     const nextFailures = record.failedVerificationCount + 1;
     const lockedUntil =
       nextFailures >= policy.totpMaxFailedAttempts ? new Date(nowMs + policy.totpLockoutMs) : null;
@@ -796,7 +820,7 @@ export async function verifyTotpForUser(
 
     await recordAuditEvent(db, {
       actorId: userId,
-      actorRole: await getPrimaryActorRole(db, userId),
+      actorRole: context?.actorRole ?? (await getPrimaryActorRole(db, userId)),
       category: 'security',
       action: check.replayed ? 'mfa.totp_replay_blocked' : 'mfa.totp_failed',
       outcome: 'denied',
@@ -832,10 +856,14 @@ export async function completeMfaChallenge(
   sessionId: string,
   submittedCode: string,
   mode: 'totp' | 'recovery',
+  context?: { policy?: EffectiveSessionPolicy; actorRole?: string },
 ): Promise<void> {
   const now = new Date();
+  const policy = context?.policy ?? (await getEffectiveSessionPolicy(db));
+  const actorRole = context?.actorRole ?? (await getPrimaryActorRole(db, userId));
+
   if (mode === 'totp') {
-    await verifyTotpForUser(db, userId, submittedCode, now.getTime());
+    await verifyTotpForUser(db, userId, submittedCode, now.getTime(), { policy, actorRole });
   } else {
     const codeHash = hashRecoveryCode(submittedCode, getEncryptionKey());
     // Atomic single-use redemption: succeeds only once when `used_at IS NULL`.
@@ -851,7 +879,6 @@ export async function completeMfaChallenge(
       )
       .returning({ id: mfaRecoveryCodes.id });
 
-    const actorRole = await getPrimaryActorRole(db, userId);
     if (redeemed.length === 0) {
       await recordAuditEvent(db, {
         actorId: userId,
@@ -879,7 +906,6 @@ export async function completeMfaChallenge(
     });
   }
 
-  const policy = await getEffectiveSessionPolicy(db);
   await db
     .update(sessions)
     .set({
@@ -893,7 +919,7 @@ export async function completeMfaChallenge(
 
   await recordAuditEvent(db, {
     actorId: userId,
-    actorRole: await getPrimaryActorRole(db, userId),
+    actorRole,
     category: 'auth',
     action: 'mfa.challenge_passed',
     outcome: 'success',
@@ -912,13 +938,13 @@ export async function regenerateRecoveryCodes(
 
   await db.transaction(async (tx) => {
     await tx.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, userId));
-    for (const code of codes) {
-      await tx.insert(mfaRecoveryCodes).values({
+    await tx.insert(mfaRecoveryCodes).values(
+      codes.map((code) => ({
         id: `rc_${crypto.randomUUID().replace(/-/g, '')}`,
         userId,
         codeHash: hashRecoveryCode(code, encKey),
-      });
-    }
+      })),
+    );
   });
 
   await recordAuditEvent(db, {
