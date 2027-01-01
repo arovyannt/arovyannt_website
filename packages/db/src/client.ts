@@ -32,6 +32,8 @@ export async function createPgDatabase(connectionString: string): Promise<Databa
     connectionString.includes('127.0.0.1') ||
     connectionString.includes('sslmode=disable');
 
+  // Enforce explicit TLS certificate & hostname verification on all non-local connections.
+  // Never set `rejectUnauthorized: false`. On `pg` v8+, `sslmode=verify-full` matches Node TLS defaults cleanly.
   const pool = new Pool({
     connectionString,
     max: 10,

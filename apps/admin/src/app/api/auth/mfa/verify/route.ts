@@ -3,11 +3,13 @@ import { completeMfaChallenge, consumeRateLimit } from '@arovyannt/auth';
 import { RecoveryCodeSchema, TotpCodeSchema } from '@arovyannt/contracts';
 import { AppError } from '@arovyannt/utils';
 import {
+  REAUTH_RETURN_COOKIE,
   apiError,
   apiOk,
   assertTrustedOrigin,
   getAdminGuard,
   getClientIp,
+  sanitizeWorkflowReturnPath,
 } from '../../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +59,18 @@ export async function POST(req: NextRequest) {
       policy: guard.policy,
       actorRole: guard.roles?.[0],
     });
-    return apiOk({ verified: true, nextStep: '/' });
+    const rawReturn = req.cookies.get(REAUTH_RETURN_COOKIE)?.value;
+    const safeReturn = sanitizeWorkflowReturnPath(rawReturn);
+    const res = apiOk({ verified: true, nextStep: safeReturn ?? '/' });
+    if (rawReturn !== undefined) {
+      res.cookies.set(REAUTH_RETURN_COOKIE, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 0,
+      });
+    }
+    return res;
   } catch (err) {
     return apiError(err);
   }

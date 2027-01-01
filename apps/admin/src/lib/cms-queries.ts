@@ -92,43 +92,39 @@ export async function listContentInventory(
   }
 
   const itemIds = rows.map((r) => r.id);
-  const [revs, openApprovals, pendingSchedules, authorRows] = await Promise.all([
-    db
-      .select({
-        contentItemId: contentRevisions.contentItemId,
-        revisionNumber: contentRevisions.revisionNumber,
-        authorId: contentRevisions.authorId,
-      })
-      .from(contentRevisions)
-      .where(inArray(contentRevisions.contentItemId, itemIds))
-      .orderBy(desc(contentRevisions.revisionNumber)),
-    db
-      .select({
-        contentItemId: contentApprovalRequests.contentItemId,
-        status: contentApprovalRequests.status,
-      })
-      .from(contentApprovalRequests)
-      .where(
-        and(
-          inArray(contentApprovalRequests.contentItemId, itemIds),
-          inArray(contentApprovalRequests.status, ['pending', 'changes_requested', 'approved']),
-        ),
-      )
-      .orderBy(desc(contentApprovalRequests.updatedAtUtc)),
-    db
-      .select({
-        contentItemId: contentSchedules.contentItemId,
-        scheduledForUtc: contentSchedules.scheduledForUtc,
-      })
-      .from(contentSchedules)
-      .where(
-        and(
-          inArray(contentSchedules.contentItemId, itemIds),
-          eq(contentSchedules.status, 'pending'),
-        ),
+  // Execute sequentially for single-client `db.transaction` / `pg@9` compatibility.
+  const revs = await db
+    .select({
+      contentItemId: contentRevisions.contentItemId,
+      revisionNumber: contentRevisions.revisionNumber,
+      authorId: contentRevisions.authorId,
+    })
+    .from(contentRevisions)
+    .where(inArray(contentRevisions.contentItemId, itemIds))
+    .orderBy(desc(contentRevisions.revisionNumber));
+  const openApprovals = await db
+    .select({
+      contentItemId: contentApprovalRequests.contentItemId,
+      status: contentApprovalRequests.status,
+    })
+    .from(contentApprovalRequests)
+    .where(
+      and(
+        inArray(contentApprovalRequests.contentItemId, itemIds),
+        inArray(contentApprovalRequests.status, ['pending', 'changes_requested', 'approved']),
       ),
-    db.select({ id: users.id, name: users.name }).from(users),
-  ]);
+    )
+    .orderBy(desc(contentApprovalRequests.updatedAtUtc));
+  const pendingSchedules = await db
+    .select({
+      contentItemId: contentSchedules.contentItemId,
+      scheduledForUtc: contentSchedules.scheduledForUtc,
+    })
+    .from(contentSchedules)
+    .where(
+      and(inArray(contentSchedules.contentItemId, itemIds), eq(contentSchedules.status, 'pending')),
+    );
+  const authorRows = await db.select({ id: users.id, name: users.name }).from(users);
 
   const userNameById = new Map(authorRows.map((u) => [u.id, u.name]));
   const latestRevByItem = new Map<string, { revisionNumber: number; authorId: string | null }>();
@@ -186,63 +182,60 @@ export async function getContentDetail(db: AppDb, contentItemId: string) {
     .limit(1);
   if (!item) return null;
 
-  const [revs, approvals, schedules, legalVersions, mediaRefRows, allUsers, linkedGov] =
-    await Promise.all([
-      db
-        .select()
-        .from(contentRevisions)
-        .where(eq(contentRevisions.contentItemId, item.id))
-        .orderBy(desc(contentRevisions.revisionNumber)),
-      db
-        .select()
-        .from(contentApprovalRequests)
-        .where(eq(contentApprovalRequests.contentItemId, item.id))
-        .orderBy(desc(contentApprovalRequests.createdAtUtc)),
-      db
-        .select()
-        .from(contentSchedules)
-        .where(eq(contentSchedules.contentItemId, item.id))
-        .orderBy(desc(contentSchedules.createdAtUtc)),
-      db
-        .select()
-        .from(legalContentVersions)
-        .where(eq(legalContentVersions.contentItemId, item.id))
-        .orderBy(desc(legalContentVersions.publishedAtUtc)),
-      db
-        .select({
-          refId: contentMediaRefs.id,
-          mediaAssetId: contentMediaRefs.mediaAssetId,
-          revisionId: contentMediaRefs.revisionId,
-          refRole: contentMediaRefs.refRole,
-          mimeType: mediaAssets.mimeType,
-          mediaKind: mediaAssets.mediaKind,
-          altText: mediaAssets.altText,
-          byteSize: mediaAssets.byteSize,
-          visibility: mediaAssets.visibility,
-        })
-        .from(contentMediaRefs)
-        .innerJoin(mediaAssets, eq(mediaAssets.id, contentMediaRefs.mediaAssetId))
-        .where(eq(contentMediaRefs.contentItemId, item.id)),
-      db.select({ id: users.id, name: users.name }).from(users),
-      db
-        .select({
-          id: approvalRequests.id,
-          title: approvalRequests.title,
-          status: approvalRequests.status,
-          payloadHash: approvalRequests.payloadHash,
-          quorumRequired: approvalRequests.quorumRequired,
-          targetResourceId: approvalRequests.targetResourceId,
-          targetResourceType: approvalRequests.targetResourceType,
-        })
-        .from(approvalRequests)
-        .where(
-          and(
-            eq(approvalRequests.targetResourceType, 'content_item'),
-            eq(approvalRequests.targetResourceId, item.id),
-          ),
-        )
-        .orderBy(desc(approvalRequests.createdAt)),
-    ]);
+  const revs = await db
+    .select()
+    .from(contentRevisions)
+    .where(eq(contentRevisions.contentItemId, item.id))
+    .orderBy(desc(contentRevisions.revisionNumber));
+  const approvals = await db
+    .select()
+    .from(contentApprovalRequests)
+    .where(eq(contentApprovalRequests.contentItemId, item.id))
+    .orderBy(desc(contentApprovalRequests.createdAtUtc));
+  const schedules = await db
+    .select()
+    .from(contentSchedules)
+    .where(eq(contentSchedules.contentItemId, item.id))
+    .orderBy(desc(contentSchedules.createdAtUtc));
+  const legalVersions = await db
+    .select()
+    .from(legalContentVersions)
+    .where(eq(legalContentVersions.contentItemId, item.id))
+    .orderBy(desc(legalContentVersions.publishedAtUtc));
+  const mediaRefRows = await db
+    .select({
+      refId: contentMediaRefs.id,
+      mediaAssetId: contentMediaRefs.mediaAssetId,
+      revisionId: contentMediaRefs.revisionId,
+      refRole: contentMediaRefs.refRole,
+      mimeType: mediaAssets.mimeType,
+      mediaKind: mediaAssets.mediaKind,
+      altText: mediaAssets.altText,
+      byteSize: mediaAssets.byteSize,
+      visibility: mediaAssets.visibility,
+    })
+    .from(contentMediaRefs)
+    .innerJoin(mediaAssets, eq(mediaAssets.id, contentMediaRefs.mediaAssetId))
+    .where(eq(contentMediaRefs.contentItemId, item.id));
+  const allUsers = await db.select({ id: users.id, name: users.name }).from(users);
+  const linkedGov = await db
+    .select({
+      id: approvalRequests.id,
+      title: approvalRequests.title,
+      status: approvalRequests.status,
+      payloadHash: approvalRequests.payloadHash,
+      quorumRequired: approvalRequests.quorumRequired,
+      targetResourceId: approvalRequests.targetResourceId,
+      targetResourceType: approvalRequests.targetResourceType,
+    })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.targetResourceType, 'content_item'),
+        eq(approvalRequests.targetResourceId, item.id),
+      ),
+    )
+    .orderBy(desc(approvalRequests.createdAt));
 
   const approvalIds = approvals.map((a) => a.id);
   const decisions =
@@ -361,7 +354,9 @@ export async function listMediaInventory(
 ) {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(1, filters.pageSize ?? 12));
-  const conds = [];
+  const conds: Array<ReturnType<typeof eq> | ReturnType<typeof or>> = [
+    eq(mediaAssets.status, 'ready'),
+  ];
 
   if (filters.mediaKind) conds.push(eq(mediaAssets.mediaKind, filters.mediaKind));
   if (filters.q?.trim()) {
@@ -394,19 +389,17 @@ export async function listMediaInventory(
   }
 
   const ids = rows.map((r) => r.id);
-  const [refRows, allUsers] = await Promise.all([
-    db
-      .select({
-        mediaAssetId: contentMediaRefs.mediaAssetId,
-        contentItemId: contentMediaRefs.contentItemId,
-        slug: contentItems.slug,
-        refRole: contentMediaRefs.refRole,
-      })
-      .from(contentMediaRefs)
-      .innerJoin(contentItems, eq(contentItems.id, contentMediaRefs.contentItemId))
-      .where(inArray(contentMediaRefs.mediaAssetId, ids)),
-    db.select({ id: users.id, name: users.name }).from(users),
-  ]);
+  const refRows = await db
+    .select({
+      mediaAssetId: contentMediaRefs.mediaAssetId,
+      contentItemId: contentMediaRefs.contentItemId,
+      slug: contentItems.slug,
+      refRole: contentMediaRefs.refRole,
+    })
+    .from(contentMediaRefs)
+    .innerJoin(contentItems, eq(contentItems.id, contentMediaRefs.contentItemId))
+    .where(inArray(contentMediaRefs.mediaAssetId, ids));
+  const allUsers = await db.select({ id: users.id, name: users.name }).from(users);
 
   const userNameById = new Map(allUsers.map((u) => [u.id, u.name]));
   const refsByMedia = new Map<
@@ -430,6 +423,8 @@ export async function listMediaInventory(
       mediaKind: r.mediaKind as 'image' | 'pdf',
       mimeType: r.mimeType,
       byteSize: r.byteSize,
+      originalByteSize: r.originalByteSize,
+      optimizationProfile: r.optimizationProfile,
       width: r.width,
       height: r.height,
       altText: r.altText,

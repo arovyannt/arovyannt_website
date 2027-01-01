@@ -289,82 +289,147 @@ export function ContentInventoryView({ initialData, canWrite }: ContentInventory
           />
         ) : (
           <>
-            <ResponsiveTable label="Content inventory table">
-              <table className="w-full min-w-[46rem] border-collapse text-left font-sans text-sm">
-                <thead className="border-b border-border-subtle bg-alabaster text-xs font-semibold uppercase tracking-wide text-text-secondary">
-                  <tr>
-                    <th className="px-4 py-3">Content</th>
-                    <th className="px-4 py-3">Type</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Published</th>
-                    <th className="px-4 py-3">Updated</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle bg-surface-white">
-                  {data.items.map((row) => {
-                    const meta = STATUS_META[row.status];
-                    const StatusIcon = meta.icon;
-                    return (
-                      <tr key={row.id} className="hover:bg-alabaster/60">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-pine">{row.title}</div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                            <span className="font-mono">/{row.slug}</span>
-                            {row.classification !== 'ordinary' ? (
-                              <span className="rounded-sm border border-border-gold bg-tint px-1.5 py-0.5 text-[11px] font-semibold uppercase text-pine">
-                                {row.classification}
-                              </span>
+            {/* Mobile stacked-card presentation (zero clipped badges or horizontal scroll) */}
+            <ul aria-label="Content inventory items" className="space-y-3 md:hidden">
+              {data.items.map((row) => {
+                const meta = STATUS_META[row.status];
+                const StatusIcon = meta.icon;
+                return (
+                  <li
+                    key={row.id}
+                    className="rounded-md border border-border-subtle bg-surface-white p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-pine">{row.title}</p>
+                        <p className="mt-0.5 truncate font-mono text-xs text-text-secondary">
+                          /{row.slug}
+                        </p>
+                      </div>
+                      <StatusBadge tone={meta.tone} className="shrink-0 gap-1.5">
+                        <StatusIcon className="size-3" aria-hidden="true" />
+                        <span>{meta.label}</span>
+                      </StatusBadge>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-text-secondary">
+                      <span className="font-medium text-pine">{TYPE_LABELS[row.contentType]}</span>
+                      {row.classification !== 'ordinary' ? (
+                        <span className="rounded-sm border border-border-gold bg-tint px-1.5 py-0.5 text-[11px] font-semibold uppercase text-pine">
+                          {row.classification}
+                        </span>
+                      ) : null}
+                      {row.pendingScheduleForUtc ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-pine">
+                          <Clock className="size-3" aria-hidden="true" />
+                          Scheduled
+                        </span>
+                      ) : null}
+                      {row.openApprovalStatus ? (
+                        <span>Review: {row.openApprovalStatus.replace('_', ' ')}</span>
+                      ) : null}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-subtle pt-3 text-xs text-text-secondary">
+                      <div className="min-w-0">
+                        <span className="font-medium text-pine tabular-nums">
+                          {row.hasPublishedSnapshot
+                            ? `v${row.publishedVersionNumber} live`
+                            : 'Not live'}
+                        </span>
+                        <span> · Draft r{row.latestRevisionNumber} · </span>
+                        <LocalTimestamp value={row.updatedAtUtc} />
+                      </div>
+                      <Link
+                        href={`/content/${row.id}`}
+                        aria-label={`Open ${row.title}`}
+                        className="inline-flex shrink-0 items-center rounded-sm border border-border-subtle px-3 py-1.5 text-xs font-semibold text-pine transition hover:bg-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+                      >
+                        Open
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {/* Desktop table presentation */}
+            <div className="hidden md:block">
+              <ResponsiveTable label="Content inventory table">
+                <table className="w-full min-w-[46rem] border-collapse text-left font-sans text-sm">
+                  <thead className="border-b border-border-subtle bg-alabaster text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                    <tr>
+                      <th className="px-4 py-3">Content</th>
+                      <th className="px-4 py-3">Type</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Published</th>
+                      <th className="px-4 py-3">Updated</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle bg-surface-white">
+                    {data.items.map((row) => {
+                      const meta = STATUS_META[row.status];
+                      const StatusIcon = meta.icon;
+                      return (
+                        <tr key={row.id} className="hover:bg-alabaster/60">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-pine">{row.title}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                              <span className="font-mono">/{row.slug}</span>
+                              {row.classification !== 'ordinary' ? (
+                                <span className="rounded-sm border border-border-gold bg-tint px-1.5 py-0.5 text-[11px] font-semibold uppercase text-pine">
+                                  {row.classification}
+                                </span>
+                              ) : null}
+                              {row.pendingScheduleForUtc ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-pine">
+                                  <Clock className="size-3" aria-hidden="true" />
+                                  Scheduled
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-pine">
+                            {TYPE_LABELS[row.contentType]}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge tone={meta.tone} className="gap-1.5">
+                              <StatusIcon className="size-3" aria-hidden="true" />
+                              <span>{meta.label}</span>
+                            </StatusBadge>
+                            {row.openApprovalStatus ? (
+                              <p className="mt-1 text-[11px] text-text-secondary">
+                                Review: {row.openApprovalStatus.replace('_', ' ')}
+                              </p>
                             ) : null}
-                            {row.pendingScheduleForUtc ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-pine">
-                                <Clock className="size-3" aria-hidden="true" />
-                                Scheduled
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-pine">
-                          {TYPE_LABELS[row.contentType]}
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge tone={meta.tone} className="gap-1.5">
-                            <StatusIcon className="size-3" aria-hidden="true" />
-                            <span>{meta.label}</span>
-                          </StatusBadge>
-                          {row.openApprovalStatus ? (
-                            <p className="mt-1 text-[11px] text-text-secondary">
-                              Review: {row.openApprovalStatus.replace('_', ' ')}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-pine tabular-nums">
-                          {row.hasPublishedSnapshot ? (
-                            <span>v{row.publishedVersionNumber} live</span>
-                          ) : (
-                            <span className="text-text-secondary">Not live</span>
-                          )}
-                          <div className="text-[11px] text-text-secondary">
-                            Draft r{row.latestRevisionNumber} · {row.latestAuthorName}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-text-secondary">
-                          <LocalTimestamp value={row.updatedAtUtc} />
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Link
-                            href={`/content/${row.id}`}
-                            className="inline-flex items-center rounded-sm border border-border-subtle px-3 py-1.5 text-xs font-semibold text-pine transition hover:bg-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-                          >
-                            Open
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </ResponsiveTable>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-pine tabular-nums">
+                            {row.hasPublishedSnapshot ? (
+                              <span>v{row.publishedVersionNumber} live</span>
+                            ) : (
+                              <span className="text-text-secondary">Not live</span>
+                            )}
+                            <div className="text-[11px] text-text-secondary">
+                              Draft r{row.latestRevisionNumber} · {row.latestAuthorName}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-text-secondary">
+                            <LocalTimestamp value={row.updatedAtUtc} />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <Link
+                              href={`/content/${row.id}`}
+                              className="inline-flex items-center rounded-sm border border-border-subtle px-3 py-1.5 text-xs font-semibold text-pine transition hover:bg-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+                            >
+                              Open
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </ResponsiveTable>
+            </div>
 
             {totalPages > 1 ? (
               <div className="mt-4 flex items-center justify-between text-xs text-text-secondary">

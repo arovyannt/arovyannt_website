@@ -136,7 +136,7 @@ describe('M05 Batch B1 — Hardened Schema, Views, Immutability & Effective PG P
          WHERE n.nspname = 'public' AND c.relkind = 'v'
          ORDER BY c.relname`,
       );
-      expect(Number(tablesRes.rows[0]?.cnt)).toBe(44);
+      expect(Number(tablesRes.rows[0]?.cnt)).toBe(45);
       expect(viewsRes.rows).toEqual([
         { table_name: 'public_published_content_v', reloptions: ['security_barrier=true'] },
         { table_name: 'public_published_media_v', reloptions: ['security_barrier=true'] },
@@ -181,7 +181,7 @@ describe('M05 Batch B1 — Hardened Schema, Views, Immutability & Effective PG P
       const postTables = await upgrade.client.query<{ cnt: string }>(
         `SELECT count(*)::text AS cnt FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
       );
-      expect(Number(postTables.rows[0]?.cnt)).toBe(44);
+      expect(Number(postTables.rows[0]?.cnt)).toBe(45);
 
       const preservedUsers = await upgrade.client.query<{ cnt: string }>(
         `SELECT count(*)::text AS cnt FROM users`,
@@ -480,8 +480,8 @@ describe('M05 Batch B1 — Hardened Schema, Views, Immutability & Effective PG P
 
       await client.query(
         `INSERT INTO media_assets (id, object_key, env_prefix, bucket_scope, media_kind, mime_type, byte_size, sha256_hash, visibility, status)
-         VALUES ('m_ok_img', 'test/ok.webp', 'test', 'public_cdn', 'image', 'image/webp', 10485760, $1, 'public', 'ready'),
-                ('m_ok_pdf', 'test/ok.pdf', 'test', 'private', 'pdf', 'application/pdf', 15728640, $2, 'private', 'ready')`,
+         VALUES ('m_ok_img', 'test/ok.webp', 'test', 'public_cdn', 'image', 'image/webp', 5242880, $1, 'public', 'ready'),
+                ('m_ok_pdf', 'test/ok.pdf', 'test', 'private', 'pdf', 'application/pdf', 10485760, $2, 'private', 'ready')`,
         [HASH_C, HASH_D],
       );
       // Cross-item media ref rejected

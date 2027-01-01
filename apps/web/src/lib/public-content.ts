@@ -14,7 +14,7 @@ import {
 
 /**
  * Dedicated read-only public content consumer (`apps/web`, D-40, D-42).
- * - Uses ONLY `PUBLIC_CONTENT_DATABASE_URL` (`arovyannt_public_reader*`).
+ * - Uses ONLY `CMS_READER_DATABASE_URL` (`arovyannt_public_reader*`).
  * - NEVER reads or falls back to `DATABASE_URL` or `DATABASE_MIGRATION_URL`.
  * - Verifies environment marker via `public.get_db_env_marker()` on handle init.
  * - Uses Next.js `unstable_cache` with bounded tags and 120s revalidation target
@@ -27,7 +27,7 @@ const globalForPublicReader = globalThis as typeof globalThis & {
 };
 
 export function isPublicContentConfigured(): boolean {
-  return Boolean(process.env.PUBLIC_CONTENT_DATABASE_URL?.trim());
+  return Boolean(process.env.CMS_READER_DATABASE_URL?.trim());
 }
 
 async function getVerifiedReader(): Promise<PublicReaderHandle> {
@@ -36,7 +36,7 @@ async function getVerifiedReader(): Promise<PublicReaderHandle> {
 
   if (!globalForPublicReader.__arovyanntPublicReader) {
     globalForPublicReader.__arovyanntPublicReader = createPublicReaderDb(
-      process.env.PUBLIC_CONTENT_DATABASE_URL,
+      process.env.CMS_READER_DATABASE_URL,
       { appEnv },
     );
   }

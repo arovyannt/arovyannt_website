@@ -36,6 +36,13 @@
       "when": 1798788655000,
       "tag": "0004_audit_chain_uniqueness",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798805000000,
+      "tag": "0005_m05_media_optimization_dedup",
+      "breakpoints": true
     }
   ]
 }

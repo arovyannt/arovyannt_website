@@ -138,10 +138,12 @@ export interface ContentDetailData {
 
 export interface ContentDetailViewProps {
   initialDetail: ContentDetailData;
+  initialTab?: TabKey;
   currentUserId: string;
   permissions: PermissionKey[];
   isRoutineFresh: boolean;
   isCriticalFresh: boolean;
+  googleConfigured?: boolean;
 }
 
 const STATUS_BADGE: Record<ContentStatus, { label: string; tone: BadgeTone }> = {
@@ -176,14 +178,17 @@ const SECTION_LABELS: Record<string, string> = {
 
 export function ContentDetailView({
   initialDetail,
+  initialTab = 'editor',
   currentUserId,
   permissions,
   isRoutineFresh,
   isCriticalFresh,
+  googleConfigured = false,
 }: ContentDetailViewProps) {
   const router = useRouter();
   const [detail, setDetail] = useState(initialDetail);
-  const [tab, setTab] = useState<TabKey>('editor');
+  const [tab, setTab] = useState<TabKey>(initialTab);
+  const [googleReauthBusy, setGoogleReauthBusy] = useState(false);
   const latestRev = detail.revisions[0] ?? null;
 
   const [bodyAst, setBodyAst] = useState<CmsBodyAst>(() =>
@@ -228,12 +233,15 @@ export function ContentDetailView({
   const [scheduleDatetime, setScheduleDatetime] = useState('');
   const [scheduleTz, setScheduleTz] = useState<'Asia/Kolkata' | 'UTC'>('Asia/Kolkata');
 
-  // Urgent bypass dialog
+  // Urgent bypass dialog (with inline 5m critical re-auth when stale)
   const urgentDialogRef = useRef<HTMLDialogElement>(null);
   const [urgentOpen, setUrgentOpen] = useState(false);
   const [urgentPhrase, setUrgentPhrase] = useState('');
   const [urgentReason, setUrgentReason] = useState('');
+  const [urgentPassword, setUrgentPassword] = useState('');
+  const [urgentTotp, setUrgentTotp] = useState('');
   const [urgentError, setUrgentError] = useState<string | null>(null);
+  const [urgentReauthed, setUrgentReauthed] = useState(false);
 
   // Critical legal publish & withdraw dialogs
   const [legalPublishOpen, setLegalPublishOpen] = useState(false);
@@ -286,7 +294,10 @@ export function ContentDetailView({
     if (urgentOpen && !d.open) {
       setUrgentPhrase('');
       setUrgentReason('');
+      setUrgentPassword('');
+      setUrgentTotp('');
       setUrgentError(null);
+      setUrgentReauthed(false);
       d.showModal();
     } else if (!urgentOpen && d.open) {
       d.close();
@@ -419,9 +430,48 @@ export function ContentDetailView({
     }
   }
 
+  async function handleGoogleUrgentReauth() {
+    if (busy || googleReauthBusy) return;
+    setUrgentError(null);
+    setGoogleReauthBusy(true);
+    try {
+      const returnPath = `/content/${detail.item.id}?tab=workflow`;
+      const prep = await fetch('/api/auth/reauth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ returnPath }),
+      });
+      const prepJson = (await prep.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!prep.ok || !prepJson.ok) {
+        setUrgentError(prepJson.error?.message ?? 'Unable to start Google re-authentication.');
+        setGoogleReauthBusy(false);
+        return;
+      }
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'google',
+          callbackURL: '/api/auth/oauth/complete?intent=reauth',
+          errorCallbackURL: returnPath,
+        }),
+      });
+      const json = (await res.json()) as { url?: string };
+      if (!res.ok || !json.url) {
+        setUrgentError('Unable to reach Google sign-in.');
+        setGoogleReauthBusy(false);
+        return;
+      }
+      window.location.href = json.url;
+    } catch {
+      setUrgentError('Network error while starting Google re-authentication.');
+      setGoogleReauthBusy(false);
+    }
+  }
+
   async function handleUrgentPublish(e: React.FormEvent) {
     e.preventDefault();
-    if (!latestRev) return;
+    if (!latestRev || busy) return;
     setUrgentError(null);
     if (urgentPhrase.trim() !== URGENT_PUBLISH_ACK_PHRASE) {
       setUrgentError(`Type "${URGENT_PUBLISH_ACK_PHRASE}" exactly to confirm.`);
@@ -431,6 +481,50 @@ export function ContentDetailView({
       setUrgentError('Provide an urgent justification of at least 10 characters.');
       return;
     }
+
+    const needsInlineReauth = !isCriticalFresh && !urgentReauthed;
+    if (needsInlineReauth) {
+      if (!urgentPassword || !/^\d{6}$/.test(urgentTotp.trim())) {
+        setUrgentError(
+          'Enter your password and 6-digit authenticator code to satisfy fresh critical verification (5-minute window).',
+        );
+        return;
+      }
+      setBusy(true);
+      try {
+        const reauthRes = await fetch('/api/auth/reauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            password: urgentPassword,
+            totpCode: urgentTotp.trim(),
+          }),
+        });
+        // Clear sensitive inputs immediately after submission (never keep credentials in client state).
+        setUrgentPassword('');
+        setUrgentTotp('');
+        const reauthJson = (await reauthRes.json()) as {
+          ok?: boolean;
+          error?: { message?: string };
+        };
+        if (!reauthRes.ok || !reauthJson.ok) {
+          setUrgentError(
+            reauthJson.error?.message ?? 'Critical re-authentication failed. Please try again.',
+          );
+          setBusy(false);
+          return;
+        }
+        setUrgentReauthed(true);
+      } catch {
+        setUrgentPassword('');
+        setUrgentTotp('');
+        setUrgentError('Network error during critical re-authentication.');
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
+
     const ok = await postAction(
       `/api/admin/content/${detail.item.id}/publish`,
       {
@@ -442,7 +536,11 @@ export function ContentDetailView({
       },
       'Urgent publication completed. Directors have been notified for oversight.',
     );
-    if (ok) setUrgentOpen(false);
+    if (ok) {
+      setUrgentPassword('');
+      setUrgentTotp('');
+      setUrgentOpen(false);
+    }
   }
 
   async function handleSchedule(e: React.FormEvent) {
@@ -1400,6 +1498,66 @@ export function ContentDetailView({
               className="mt-1 w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2 text-sm text-pine"
             />
           </div>
+          {!isCriticalFresh && !urgentReauthed ? (
+            <div className="space-y-3 rounded-sm border border-border-gold bg-alabaster p-3.5">
+              <p className="font-sans text-xs font-semibold text-pine">
+                Fresh critical re-authentication required (5-minute window)
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="urg-pass" className="block text-xs font-medium text-pine">
+                    Password
+                  </label>
+                  <input
+                    id="urg-pass"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={urgentPassword}
+                    onChange={(e) => setUrgentPassword(e.target.value)}
+                    className="mt-1 w-full rounded-sm border border-border-subtle bg-surface-white px-3 py-2 text-sm text-pine"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="urg-totp" className="block text-xs font-medium text-pine">
+                    6-digit TOTP code
+                  </label>
+                  <input
+                    id="urg-totp"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    required
+                    value={urgentTotp}
+                    onChange={(e) => setUrgentTotp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="mt-1 w-full rounded-sm border border-border-subtle bg-surface-white px-3 py-2 font-mono text-sm tracking-widest text-pine"
+                  />
+                </div>
+              </div>
+              {googleConfigured ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
+                  <span className="text-[11px] text-text-secondary">
+                    Using Google SSO? Re-verify and return here automatically (no auto-publish).
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || googleReauthBusy}
+                    onClick={() => void handleGoogleUrgentReauth()}
+                  >
+                    {googleReauthBusy ? 'Redirecting…' : 'Re-verify with Google'}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-text-secondary">
+                  Google-only accounts should re-verify via Security &amp; Sessions (fresh sign-in
+                  flow preserves same-identity checks) before returning here.
+                </p>
+              )}
+            </div>
+          ) : null}
           {urgentError ? <NoticeBanner tone="error">{urgentError}</NoticeBanner> : null}
           <div className="flex justify-end gap-2 border-t border-border-subtle pt-3">
             <Button

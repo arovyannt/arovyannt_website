@@ -175,7 +175,7 @@ describe('M05 Batch B2 — Unit Tests (Contracts, AST XSS, Media, HMAC & Re-Auth
         filename: 'big.png',
         envPrefix: 'test',
       }),
-    ).toThrow(/10 MB/i);
+    ).toThrow(/5 MB/i);
 
     const oversizedPdf = new Uint8Array(MEDIA_PDF_MAX_BYTES + 1);
     oversizedPdf.set(PDF_HEADER);
@@ -186,7 +186,7 @@ describe('M05 Batch B2 — Unit Tests (Contracts, AST XSS, Media, HMAC & Re-Auth
         filename: 'big.pdf',
         envPrefix: 'test',
       }),
-    ).toThrow(/15 MB/i);
+    ).toThrow(/10 MB/i);
   });
 
   it('signs/verifies internal HMAC requests and classifies M05 re-auth tiers fail-closed', () => {

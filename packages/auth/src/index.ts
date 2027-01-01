@@ -9,6 +9,8 @@ export * from './internal-hmac';
 export * from './jobs';
 export * from './lifecycle-admin';
 export * from './media';
+export * from './media-optimize';
+export * from './media-s3';
 export * from './notifications';
 export * from './rate-limit';
 export * from './rbac';

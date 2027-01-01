@@ -41,21 +41,22 @@ export async function getEffectivePermissions(
 
   const roleKeys = preloadedRoleKeys ?? (await getUserRoles(db, userId));
 
-  const [rolePerms, overrides] = await Promise.all([
+  // Run sequentially to remain compatible with single-client `db.transaction` (`tx`)
+  // and avoid `pg@9` concurrent-query deprecation warnings.
+  const rolePerms =
     roleKeys.length > 0
-      ? db
+      ? await db
           .select({ permissionKey: rolePermissions.permissionKey })
           .from(rolePermissions)
           .where(inArray(rolePermissions.roleKey, roleKeys))
-      : Promise.resolve([]),
-    db
-      .select({
-        permissionKey: userPermissions.permissionKey,
-        effect: userPermissions.effect,
-      })
-      .from(userPermissions)
-      .where(eq(userPermissions.userId, userId)),
-  ]);
+      : [];
+  const overrides = await db
+    .select({
+      permissionKey: userPermissions.permissionKey,
+      effect: userPermissions.effect,
+    })
+    .from(userPermissions)
+    .where(eq(userPermissions.userId, userId));
 
   for (const p of rolePerms) {
     effective.add(p.permissionKey as PermissionKey);

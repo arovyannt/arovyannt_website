@@ -10,24 +10,57 @@ import {
   assertTrustedOrigin,
   getAdminGuard,
   getClientIp,
+  sanitizeWorkflowReturnPath,
 } from '../../../../../lib/admin-context';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Binds a pending Google OAuth re-authentication strictly to the currently locked
- * server-side session (`sessionId`, `userId`, `email`). Prevents account switching
- * during session-lock unlock.
+ * Binds a pending Google OAuth re-authentication strictly to the current server-side
+ * session (`sessionId`, `userId`, `email`). Supports:
+ * 1. Locked-session unlock (`guard.status === 'locked'`).
+ * 2. Active-session critical step-up return (`guard.status === 'ok'` with allowlisted `returnPath`).
+ * Prevents account switching and open redirects.
  */
 export async function POST(req: NextRequest) {
   try {
     assertTrustedOrigin(req);
     const guard = await getAdminGuard({ touchActivity: false });
-    if (guard.status !== 'locked' || !guard.userId || !guard.sessionId || !guard.email) {
+    if (
+      (guard.status !== 'locked' && guard.status !== 'ok') ||
+      !guard.userId ||
+      !guard.sessionId ||
+      !guard.email
+    ) {
       throw new AppError({
         code: 'UNAUTHORIZED',
-        message: 'No locked session available for re-authentication.',
+        message: 'No active or locked session available for re-authentication.',
         statusCode: 401,
+      });
+    }
+
+    let returnPath: string | null = null;
+    try {
+      const rawBody = (await req.json()) as { returnPath?: unknown } | null;
+      if (rawBody && rawBody.returnPath !== undefined) {
+        returnPath = sanitizeWorkflowReturnPath(rawBody.returnPath);
+        if (!returnPath) {
+          throw new AppError({
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid workflow return path.',
+            statusCode: 400,
+          });
+        }
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+    }
+
+    if (guard.status === 'ok' && !returnPath) {
+      throw new AppError({
+        code: 'VALIDATION_ERROR',
+        message: 'Workflow return destination is required for active-session step-up verification.',
+        statusCode: 400,
       });
     }
 
@@ -83,6 +116,7 @@ export async function POST(req: NextRequest) {
           sessionId: guard.sessionId,
           userId: guard.userId,
           email: guard.email!.toLowerCase(),
+          ...(returnPath ? { returnPath } : {}),
         }),
         expiresAt,
       });

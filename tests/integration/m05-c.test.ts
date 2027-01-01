@@ -9,6 +9,7 @@ import {
   cancelContentSchedule,
   canonicalJson,
   createContentDraft,
+  executeCacheInvalidationJob,
   executeScheduledPublicationJob,
   publishContentRevision,
   registerMediaAsset,
@@ -19,6 +20,7 @@ import {
   sha256Hex,
   submitContentApprovalDecision,
   unpublishContent,
+  verifyInternalRequestSignature,
   type ActorContext,
 } from '@arovyannt/auth';
 import {
@@ -108,6 +110,7 @@ describe('M05 Batch C — Withdrawal schedule cancellation, CMS queries & audit 
         filename: 'cover.png',
         envPrefix: 'test',
         altText: 'Cover graphic',
+        skipOptimization: true,
       });
 
       const draft = await createContentDraft(db, cm1, {
@@ -244,6 +247,77 @@ describe('M05 Batch C — Withdrawal schedule cancellation, CMS queries & audit 
       expect(detail?.mediaRefs).toHaveLength(1);
       const medInv = await listMediaInventory(db, { mediaKind: 'image' });
       expect(medInv.items[0]?.references).toHaveLength(1);
+
+      // Verify outbound HMAC-signed cache.invalidate_public job execution end-to-end
+      const testSecret = 'r'.repeat(48);
+      const [invJob] = await db
+        .select()
+        .from(backgroundJobs)
+        .where(eq(backgroundJobs.jobType, 'cache.invalidate_public'))
+        .limit(1);
+      expect(invJob).toBeDefined();
+
+      // 1. Non-2xx marks event failed & throws so durable queue retries with backoff
+      await expect(
+        executeCacheInvalidationJob(
+          db,
+          {
+            id: invJob!.id,
+            idempotencyKey: invJob!.idempotencyKey,
+            jobType: 'cache.invalidate_public',
+            envMarker: 'test',
+            payloadJson: invJob!.payloadJson as Record<string, unknown>,
+            attemptCount: 1,
+            maxAttempts: 5,
+            scheduleVersion: 1,
+            lockedBy: 'test-worker',
+          },
+          {
+            targetUrl: 'http://127.0.0.1:3100/api/internal/revalidate',
+            secret: testSecret,
+            appEnv: 'test',
+            fetchImpl: async () => new Response('upstream error', { status: 502 }),
+          },
+        ),
+      ).rejects.toThrow(/HTTP 502/);
+
+      // 2. Valid 200 verifies exact HMAC headers, contentItemId & tags forwarding
+      const verifiedBodies: Array<Record<string, unknown>> = [];
+      const okOutcome = await executeCacheInvalidationJob(
+        db,
+        {
+          id: invJob!.id,
+          idempotencyKey: invJob!.idempotencyKey,
+          jobType: 'cache.invalidate_public',
+          envMarker: 'test',
+          payloadJson: invJob!.payloadJson as Record<string, unknown>,
+          attemptCount: 2,
+          maxAttempts: 5,
+          scheduleVersion: 1,
+          lockedBy: 'test-worker',
+        },
+        {
+          targetUrl: 'http://127.0.0.1:3100/api/internal/revalidate',
+          secret: testSecret,
+          appEnv: 'test',
+          fetchImpl: async (_input, init) => {
+            const rawBody = String(init?.body ?? '');
+            const headers = init?.headers as Record<string, string>;
+            verifyInternalRequestSignature({
+              secret: testSecret,
+              signature: headers['x-arovyannt-signature'],
+              timestampHeader: headers['x-arovyannt-timestamp'],
+              nonce: headers['x-arovyannt-nonce'],
+              rawBody,
+            });
+            verifiedBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
+            return new Response(JSON.stringify({ status: 'revalidated' }), { status: 200 });
+          },
+        },
+      );
+      expect(okOutcome.status).toBe('succeeded');
+      expect(verifiedBodies[0]?.contentItemId).toBe(draft.contentItemId);
+      expect(Array.isArray(verifiedBodies[0]?.tags)).toBe(true);
 
       // Verify complete audit hash-chain linearity across the entire CMS workflow
       const rows = await db

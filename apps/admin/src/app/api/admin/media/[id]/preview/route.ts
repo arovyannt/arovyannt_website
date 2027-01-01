@@ -13,7 +13,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const { db } = await requireApiAuth(req, { permission: 'media:read' });
     const { id } = await context.params;
     const [asset] = await db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).limit(1);
-    if (!asset) {
+    if (!asset || asset.status !== 'ready') {
       throw new AppError({ code: 'NOT_FOUND', message: 'Media asset not found.', statusCode: 404 });
     }
     const { adapter } = getMediaStorage();
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     if (!obj) {
       throw new AppError({
         code: 'NOT_FOUND',
-        message: 'Media bytes are unavailable in the active simulated storage instance.',
+        message: 'Media bytes are unavailable in the active storage backend.',
         statusCode: 404,
       });
     }

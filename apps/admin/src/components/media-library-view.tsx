@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FileText, Image as ImageIcon, Lock, Search, Trash2, Upload, X } from 'lucide-react';
 import { Button, StatusBadge } from '@arovyannt/ui';
 import type { MediaStorageStatus } from '../lib/media-storage';
+import { computeOptimizationSavings, formatMediaBytes } from '../lib/media-savings';
 import { EmptyState, NoticeBanner, PageHeader, SectionCard } from './ui-helpers';
 import { LocalTimestamp } from './local-timestamp';
 
@@ -16,6 +17,8 @@ export interface MediaAssetRow {
   mediaKind: 'image' | 'pdf';
   mimeType: string;
   byteSize: number;
+  originalByteSize?: number | null;
+  optimizationProfile?: string | null;
   width: number | null;
   height: number | null;
   altText: string;
@@ -42,12 +45,6 @@ export interface MediaLibraryViewProps {
   isPrivilegedDeleter: boolean;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1_048_576) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1_048_576).toFixed(2)} MB`;
-}
-
 export function MediaLibraryView({
   initialData,
   storageStatus,
@@ -72,7 +69,9 @@ export function MediaLibraryView({
   const [altText, setAltText] = useState('');
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadingRef = useRef(false);
 
   // Delete dialog
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -86,6 +85,7 @@ export function MediaLibraryView({
       setSelectedFile(null);
       setAltText('');
       setCaption('');
+      setUploadProgress(null);
       setUploadError(null);
       d.showModal();
     } else if (!uploadOpen && d.open) {
@@ -125,32 +125,141 @@ export function MediaLibraryView({
     }
   }
 
+  function putWithProgress(
+    url: string,
+    contentType: string,
+    file: File,
+    onProgress: (pct: number) => void,
+  ): Promise<{ ok: boolean; status: number }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', url, true);
+      xhr.setRequestHeader('Content-Type', contentType);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status });
+      xhr.onerror = () => reject(new Error('network_error'));
+      xhr.onabort = () => reject(new Error('upload_aborted'));
+      xhr.send(file);
+    });
+  }
+
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
+    if (uploadingRef.current) return;
     if (!selectedFile) {
       setUploadError('Choose a file to upload.');
       return;
     }
+    const isPdf = selectedFile.type.trim().toLowerCase() === 'application/pdf';
+    const maxAllowed = isPdf ? 10_485_760 : 5_242_880;
+    if (selectedFile.size > maxAllowed) {
+      setUploadError(
+        isPdf
+          ? 'PDF exceeds maximum allowed size of 10 MB.'
+          : 'Image exceeds maximum allowed size of 5 MB.',
+      );
+      return;
+    }
+
     setUploadError(null);
+    setUploadProgress(null);
     setUploading(true);
+    uploadingRef.current = true;
     try {
-      const form = new FormData();
-      form.append('file', selectedFile);
-      form.append('altText', altText.trim());
-      form.append('caption', caption.trim());
-      const res = await fetch('/api/admin/media', { method: 'POST', body: form });
-      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
-      if (!res.ok || !json.ok) {
-        setUploadError(json.error?.message ?? 'Upload failed validation.');
-        setUploading(false);
-        return;
+      if (storageStatus.supportsPresignedUpload) {
+        // Two-phase staged direct-to-R2 upload (bypasses Vercel 4.5 MB function body limit).
+        setUploadProgress(0);
+        const presignRes = await fetch('/api/admin/media/presign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: selectedFile.name,
+            declaredMimeType: selectedFile.type,
+            declaredByteSize: selectedFile.size,
+            altText: altText.trim(),
+            caption: caption.trim(),
+          }),
+        });
+        const presignJson = (await presignRes.json()) as {
+          ok?: boolean;
+          data?: {
+            mediaAssetId: string;
+            uploadUrl: string;
+            requiredHeaders: Record<string, string>;
+          };
+          error?: { message?: string };
+        };
+        if (!presignRes.ok || !presignJson.ok || !presignJson.data) {
+          setUploadError(presignJson.error?.message ?? 'Unable to authorize upload.');
+          setUploadProgress(null);
+          return;
+        }
+
+        const putRes = await putWithProgress(
+          presignJson.data.uploadUrl,
+          presignJson.data.requiredHeaders['Content-Type'] ?? selectedFile.type,
+          selectedFile,
+          (pct) => setUploadProgress(pct),
+        );
+        if (!putRes.ok) {
+          setUploadError(
+            putRes.status === 403
+              ? 'Upload authorization expired or did not match the file. Please retry to request a fresh upload URL.'
+              : 'Direct storage upload failed. Confirm R2 bucket CORS allows this Admin origin and retry.',
+          );
+          setUploadProgress(null);
+          return;
+        }
+
+        setUploadProgress(100);
+        const completeRes = await fetch('/api/admin/media/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mediaAssetId: presignJson.data.mediaAssetId }),
+        });
+        const completeJson = (await completeRes.json()) as {
+          ok?: boolean;
+          error?: { message?: string };
+        };
+        if (!completeRes.ok || !completeJson.ok) {
+          setUploadError(
+            completeJson.error?.message ?? 'Uploaded file failed server verification.',
+          );
+          setUploadProgress(null);
+          return;
+        }
+      } else {
+        // Direct server-mediated upload (isolated local tests / in-memory driver).
+        const form = new FormData();
+        form.append('file', selectedFile);
+        form.append('altText', altText.trim());
+        form.append('caption', caption.trim());
+        const res = await fetch('/api/admin/media', { method: 'POST', body: form });
+        const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+        if (!res.ok || !json.ok) {
+          setUploadError(json.error?.message ?? 'Upload failed validation.');
+          return;
+        }
       }
+
       setUploadOpen(false);
-      setUploading(false);
+      setUploadProgress(null);
       await fetchMedia(1);
-      setBanner({ tone: 'success', text: 'Asset verified and stored privately.' });
-    } catch {
-      setUploadError('Network error during upload.');
+      setBanner({ tone: 'success', text: 'Asset verified, optimized, and stored privately.' });
+    } catch (err) {
+      const interrupted = err instanceof Error && err.message === 'upload_aborted';
+      setUploadError(
+        interrupted
+          ? 'Upload was interrupted before completion. Please retry.'
+          : 'Network error during upload. Please check your connection and retry.',
+      );
+      setUploadProgress(null);
+    } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   }
@@ -182,7 +291,7 @@ export function MediaLibraryView({
       <PageHeader
         eyebrow="Asset Governance"
         title="Media Library"
-        description="Private-by-default images (PNG, JPEG, WebP, AVIF up to 10 MB) and PDFs (up to 15 MB). SVGs, videos, HTML, and unverified signatures are blocked."
+        description="Private-by-default images (PNG, JPEG, WebP, AVIF up to 5 MB) and PDFs (up to 10 MB). SVGs, videos, HTML, and unverified signatures are blocked."
         actions={
           canUpload ? (
             <Button type="button" variant="primary" onClick={() => setUploadOpen(true)}>
@@ -237,7 +346,10 @@ export function MediaLibraryView({
         </form>
       </SectionCard>
 
-      <SectionCard title={`Stored assets (${data.total})`}>
+      <SectionCard
+        title={`Stored assets (${data.total})`}
+        description="Per-asset savings reflect image optimization only. Physical storage savings from SHA-256 deduplication are tracked separately at the environment bucket level."
+      >
         {data.items.length === 0 ? (
           <EmptyState
             title="No media assets found"
@@ -291,12 +403,24 @@ export function MediaLibraryView({
                           ) : (
                             <FileText className="mr-1 size-3" aria-hidden="true" />
                           )}
-                          {formatBytes(asset.byteSize)}
+                          {formatMediaBytes(asset.byteSize)}
                         </StatusBadge>
                       </div>
                       <p className="mt-2 line-clamp-2 text-sm font-semibold text-pine">
                         {asset.altText || 'No alt text provided'}
                       </p>
+                      {(() => {
+                        const savings = computeOptimizationSavings(asset);
+                        if (!savings) return null;
+                        return (
+                          <p className="mt-1 rounded-xs bg-alabaster px-2 py-1 font-sans text-[11px] font-medium text-pine tabular-nums">
+                            Original: {savings.originalLabel} · Stored: {savings.storedLabel} ·{' '}
+                            <span className="font-semibold text-sage">
+                              {savings.percentSavedLabel}
+                            </span>
+                          </p>
+                        );
+                      })()}
                       {asset.caption ? (
                         <p className="mt-0.5 line-clamp-2 text-xs text-text-secondary">
                           {asset.caption}
@@ -409,7 +533,7 @@ export function MediaLibraryView({
         <form onSubmit={handleUpload} className="space-y-4 p-5">
           <div>
             <label htmlFor="media-file" className="block text-xs font-medium text-pine">
-              File (PNG, JPEG, WebP, AVIF ≤ 10 MB; PDF ≤ 15 MB)
+              File (PNG, JPEG, WebP, AVIF ≤ 5 MB; PDF ≤ 10 MB)
             </label>
             <input
               id="media-file"
@@ -447,6 +571,31 @@ export function MediaLibraryView({
               className="mt-1 w-full rounded-sm border border-border-subtle bg-alabaster px-3 py-2 text-sm text-pine"
             />
           </div>
+          {uploading && uploadProgress !== null ? (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-medium text-pine tabular-nums">
+                <span>
+                  {uploadProgress < 100
+                    ? 'Uploading to private storage…'
+                    : 'Verifying & optimizing…'}
+                </span>
+                <span>{uploadProgress}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuenow={uploadProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Media upload progress"
+                className="h-2 w-full overflow-hidden rounded-full bg-tint"
+              >
+                <div
+                  className="h-full rounded-full bg-pine transition-all duration-150"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
           {uploadError ? <NoticeBanner tone="error">{uploadError}</NoticeBanner> : null}
           <div className="flex justify-end gap-2 border-t border-border-subtle pt-3">
             <Button

@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import type { JobType } from '@arovyannt/contracts';
 import { backgroundJobs, cacheInvalidationEvents, jobAttempts, type AppDb } from '@arovyannt/db';
-import { redactValue } from '@arovyannt/utils';
+import { AppError, redactValue } from '@arovyannt/utils';
+import {
+  INTERNAL_HEADER_NONCE,
+  INTERNAL_HEADER_SIGNATURE,
+  INTERNAL_HEADER_TIMESTAMP,
+  signInternalRequest,
+} from './internal-hmac';
 
 /**
  * Provider-independent durable PostgreSQL job queue & cache-invalidation processor.
@@ -301,6 +307,7 @@ export async function applyCacheInvalidationEvent(
   eventId: string,
   dispatchRevalidate: (payload: {
     eventId: string;
+    contentItemId?: string;
     tags: string[];
     paths: string[];
     expireZero: boolean;
@@ -348,6 +355,7 @@ export async function applyCacheInvalidationEvent(
   try {
     await dispatchRevalidate({
       eventId: evt.eventId,
+      contentItemId: evt.contentItemId ?? undefined,
       tags: evt.tagsJson,
       paths: evt.pathsJson,
       expireZero: expireZero || evt.urgency === 'immediate',
@@ -376,6 +384,137 @@ export async function applyCacheInvalidationEvent(
       .where(eq(cacheInvalidationEvents.id, evt.id));
     throw err;
   }
+}
+
+/**
+ * Validates the outbound Public Web revalidation endpoint URL to block SSRF,
+ * embedded credentials, and plaintext HTTP outside local dev/test hosts (`D-33`, `D-42`).
+ */
+export function validateRevalidateTargetUrl(rawUrl: string | undefined, appEnv: string): URL {
+  if (!rawUrl || !rawUrl.trim()) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'PUBLIC_WEB_REVALIDATE_URL is not configured.',
+      statusCode: 503,
+    });
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'PUBLIC_WEB_REVALIDATE_URL is not a valid URL.',
+      statusCode: 503,
+    });
+  }
+  if (parsed.username || parsed.password) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'PUBLIC_WEB_REVALIDATE_URL must not embed credentials.',
+      statusCode: 503,
+    });
+  }
+  const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  const allowHttp = (appEnv === 'development' || appEnv === 'test') && isLocalHost;
+  if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'PUBLIC_WEB_REVALIDATE_URL must use HTTPS outside local development/test.',
+      statusCode: 503,
+    });
+  }
+  return parsed;
+}
+
+/**
+ * Durable `cache.invalidate_public` job handler (`D-33`, `D-42`, `04-S07`).
+ * Signs `{ eventId, contentItemId, revisionVersion, tags, expireZero }` with HMAC-SHA256
+ * using `REVALIDATE_SECRET` and dispatches via standard `fetch` (zero proprietary SDKs).
+ */
+export async function executeCacheInvalidationJob(
+  db: AppDb,
+  job: ClaimedJob,
+  options: {
+    targetUrl: string | undefined;
+    secret: string | undefined;
+    appEnv: string;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  },
+): Promise<JobHandlerOutcome> {
+  const invalidationEventId =
+    typeof job.payloadJson.invalidationEventId === 'string'
+      ? job.payloadJson.invalidationEventId.trim()
+      : '';
+  if (!invalidationEventId) {
+    return { status: 'cancelled_stale', reason: 'Missing invalidationEventId in job payload.' };
+  }
+  const expireZero = Boolean(job.payloadJson.expireZero);
+  const target = validateRevalidateTargetUrl(options.targetUrl, options.appEnv);
+  if (!options.secret || options.secret.length < 32) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'REVALIDATE_SECRET is not configured or below minimum length (32 chars).',
+      statusCode: 503,
+    });
+  }
+  const secret = options.secret;
+  const doFetch = options.fetchImpl ?? fetch;
+  const timeoutMs = Math.min(15_000, Math.max(1_000, options.timeoutMs ?? 8_000));
+
+  const outcome = await applyCacheInvalidationEvent(
+    db,
+    invalidationEventId,
+    async (payload) => {
+      const rawBody = JSON.stringify({
+        eventId: payload.eventId,
+        ...(payload.contentItemId ? { contentItemId: payload.contentItemId } : {}),
+        revisionVersion: payload.revisionVersion,
+        tags: payload.tags,
+        expireZero: payload.expireZero,
+      });
+      const timestampSec = Math.floor(Date.now() / 1000);
+      const nonce = randomUUID().replace(/-/g, '');
+      const signature = signInternalRequest({ secret, timestampSec, nonce, rawBody });
+
+      const timeoutSignal = AbortSignal.timeout(timeoutMs);
+      const combinedSignal = options.signal
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : timeoutSignal;
+
+      const res = await doFetch(target.toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [INTERNAL_HEADER_TIMESTAMP]: String(timestampSec),
+          [INTERNAL_HEADER_NONCE]: nonce,
+          [INTERNAL_HEADER_SIGNATURE]: signature,
+        },
+        body: rawBody,
+        redirect: 'error',
+        signal: combinedSignal,
+      });
+
+      if (!res.ok) {
+        throw new AppError({
+          code: 'DEPENDENCY_UNAVAILABLE',
+          message: `Public Web revalidate returned HTTP ${res.status}.`,
+          statusCode: 502,
+        });
+      }
+    },
+    expireZero,
+  );
+
+  if (outcome === 'not_found') {
+    return { status: 'cancelled_stale', reason: 'Cache invalidation event not found.' };
+  }
+  if (outcome === 'skipped_stale') {
+    return { status: 'cancelled_stale', reason: 'Skipped stale or already-applied event.' };
+  }
+  return { status: 'succeeded' };
 }
 
 export interface JobTickSummary {

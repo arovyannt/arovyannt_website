@@ -233,10 +233,12 @@ test.describe('M05 Batch C CMS, Media & Revalidation E2E', () => {
     await delDlg.getByRole('button', { name: 'Confirm delete' }).click();
     await expect(delDlg).not.toBeVisible();
 
-    // 10. Mobile responsive overflow check (390x844).
+    // 10. Mobile responsive stacked-card layout & overflow check (390x844).
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${ADMIN_URL}/content`);
     await page.waitForTimeout(300);
+    await expect(page.getByRole('list', { name: 'Content inventory items' })).toBeVisible();
+    await expect(page.getByRole('table')).toHaveCount(0);
     const hasContentOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     );
@@ -250,6 +252,12 @@ test.describe('M05 Batch C CMS, Media & Revalidation E2E', () => {
       data: { tags: ['cms:item:test'], revisionVersion: 1 },
     });
     expect([401, 503]).toContain(revRes.status());
+
+    // 12. Verify OAuth continuation rejects open redirects / untrusted returnPath.
+    const openRedirRes = await page.request.post(`${ADMIN_URL}/api/auth/reauth/google`, {
+      data: { returnPath: 'https://evil.example/content/ci_abc123' },
+    });
+    expect([400, 403]).toContain(openRedirRes.status());
 
     expect(consoleErrors).toEqual([]);
   });

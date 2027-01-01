@@ -7,9 +7,17 @@ import { requireAdminPage } from '../../../../lib/server-guard';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ContentDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ContentDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const session = await requireAdminPage('content:read');
   const { id } = await params;
+  const sp = await searchParams;
+  const initialTab = sp.tab === 'workflow' ? 'workflow' : 'editor';
   const db = await getDb();
   const detail = await getContentDetail(db, id);
   if (!detail) {
@@ -20,10 +28,12 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
     <AdminShell user={session}>
       <ContentDetailView
         initialDetail={detail}
+        initialTab={initialTab}
         currentUserId={session.userId}
         permissions={session.permissions}
         isRoutineFresh={session.isRoutineFresh}
         isCriticalFresh={session.isCriticalFresh}
+        googleConfigured={Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)}
       />
     </AdminShell>
   );

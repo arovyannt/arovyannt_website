@@ -9,8 +9,15 @@ import { z } from 'zod';
 
 export const URGENT_PUBLISH_ACK_PHRASE = 'I AM RESPONSIBLE' as const;
 export const ORDINARY_PUBLISHED_SNAPSHOT_LIMIT = 3 as const;
-export const MEDIA_IMAGE_MAX_BYTES = 10_485_760 as const; // 10 MB (D-41)
-export const MEDIA_PDF_MAX_BYTES = 15_728_640 as const; // 15 MB (D-41)
+export const MEDIA_IMAGE_MAX_BYTES = 5_242_880 as const; // 5 MB source cap (owner-revised)
+export const MEDIA_PDF_MAX_BYTES = 10_485_760 as const; // 10 MB source cap (owner-revised)
+export const MEDIA_DIRECT_UPLOAD_MAX_BYTES = 4_194_304 as const; // 4 MB (under Vercel 4.5 MB limit)
+export const MEDIA_MAX_IMAGE_DIMENSION = 2560 as const; // max output long edge (no upscaling)
+export const MEDIA_MAX_INPUT_DIMENSION = 16_384 as const; // max decoded input edge (bomb guard)
+export const MEDIA_MAX_INPUT_PIXELS = 40_000_000 as const; // 40 MP decoded pixel ceiling
+export const MEDIA_PRESIGN_EXPIRES_SECONDS = 300 as const; // 5-minute staged PUT URL TTL
+export const MEDIA_ABANDONED_UPLOAD_HOURS = 24 as const; // proposed Batch E cleanup default
+export const MEDIA_ORPHAN_GRACE_DAYS = 30 as const; // proposed Batch E orphan grace default
 export const INTERNAL_HMAC_MAX_SKEW_SECONDS = 300 as const; // ±5 minutes (D-46)
 export const CMS_AST_MAX_DEPTH = 12 as const;
 export const CMS_AST_MAX_NODES = 500 as const;
@@ -436,6 +443,22 @@ export const MediaMimeTypeSchema = z.enum([
   'application/pdf',
 ]);
 export type MediaMimeType = z.infer<typeof MediaMimeTypeSchema>;
+
+export const MediaPresignRequestSchema = z
+  .object({
+    filename: z.string().trim().min(1).max(255),
+    declaredMimeType: MediaMimeTypeSchema,
+    declaredByteSize: z.number().int().positive().max(MEDIA_PDF_MAX_BYTES),
+    altText: z.string().max(300).optional(),
+    caption: z.string().max(500).optional(),
+  })
+  .strict();
+
+export const MediaCompleteRequestSchema = z
+  .object({
+    mediaAssetId: z.string().trim().min(1).max(128),
+  })
+  .strict();
 
 export const JobTypeSchema = z.enum([
   'content.publish_scheduled',

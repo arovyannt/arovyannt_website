@@ -6,7 +6,7 @@ import type { ContentClassification, ContentType, MediaMimeType } from '@arovyan
  * Dedicated least-privilege public-content reader (`apps/web`, D-40).
  *
  * Security invariants:
- * - Connects EXCLUSIVELY with `PUBLIC_CONTENT_DATABASE_URL` (`arovyannt_public_reader*`).
+ * - Connects EXCLUSIVELY with `CMS_READER_DATABASE_URL` (`arovyannt_public_reader*`).
  * - NEVER falls back to `DATABASE_URL` or `DATABASE_MIGRATION_URL`.
  * - Reads ONLY `public.public_published_content_v`, `public.public_published_media_v`,
  *   and `public.get_db_env_marker()` — zero access to base/private tables.
@@ -63,7 +63,7 @@ export function createPublicReaderDb(
 ): PublicReaderHandle {
   if (!connectionString || connectionString.trim().length === 0) {
     throw new Error(
-      'PUBLIC_CONTENT_DATABASE_URL is required for public content reads (never falls back to DATABASE_URL).',
+      'CMS_READER_DATABASE_URL is required for public content reads (never falls back to DATABASE_URL).',
     );
   }
   const activeEnv = options.appEnv ?? process.env.APP_ENV ?? 'development';
@@ -72,7 +72,7 @@ export function createPublicReaderDb(
     isLocalhostConnectionString(connectionString)
   ) {
     throw new Error(
-      'PUBLIC_CONTENT_DATABASE_URL must use a TLS-encrypted remote host in preview/staging/production.',
+      'CMS_READER_DATABASE_URL must use a TLS-encrypted remote host in preview/staging/production.',
     );
   }
 

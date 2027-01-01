@@ -1,8 +1,18 @@
 import type { NextRequest } from 'next/server';
 import { registerMediaAsset } from '@arovyannt/auth';
+import {
+  MEDIA_DIRECT_UPLOAD_MAX_BYTES,
+  MEDIA_IMAGE_MAX_BYTES,
+  MEDIA_PDF_MAX_BYTES,
+} from '@arovyannt/contracts';
 import { getAdminRuntimeEnv } from '@arovyannt/db';
 import { AppError } from '@arovyannt/utils';
-import { apiError, apiOk, requireApiAuth } from '../../../../lib/admin-context';
+import {
+  apiError,
+  apiOk,
+  assertTrustedOrigin,
+  requireApiAuth,
+} from '../../../../lib/admin-context';
 import { listMediaInventory } from '../../../../lib/cms-queries';
 import { getMediaStorage } from '../../../../lib/media-storage';
 
@@ -26,6 +36,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    assertTrustedOrigin(req);
     const { db, actor } = await requireApiAuth(req, { permission: 'media:upload' });
     const form = await req.formData();
     const file = form.get('file');
@@ -37,13 +48,28 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (file.size > 15_728_640) {
+    const isPdf = file.type.trim().toLowerCase() === 'application/pdf';
+    const maxAllowed = isPdf ? MEDIA_PDF_MAX_BYTES : MEDIA_IMAGE_MAX_BYTES;
+    if (file.size > maxAllowed) {
       throw new AppError({
         code: 'VALIDATION_ERROR',
-        message: 'Uploaded file exceeds the maximum allowed size (10 MB images / 15 MB PDFs).',
+        message: isPdf
+          ? 'PDF exceeds maximum allowed size of 10 MB.'
+          : 'Image exceeds maximum allowed size of 5 MB.',
         statusCode: 400,
       });
     }
+
+    const { adapter, status } = getMediaStorage();
+    if (status.supportsPresignedUpload && file.size > MEDIA_DIRECT_UPLOAD_MAX_BYTES) {
+      throw new AppError({
+        code: 'VALIDATION_ERROR',
+        message:
+          'Files larger than 4 MB must use the staged presigned upload flow for hosting compatibility.',
+        statusCode: 413,
+      });
+    }
+
     const bytes = new Uint8Array(await file.arrayBuffer());
     const altText = String(form.get('altText') ?? '');
     const caption = String(form.get('caption') ?? '');
@@ -56,7 +82,6 @@ export async function POST(req: NextRequest) {
         ? env.appEnv
         : 'development';
 
-    const { adapter, status } = getMediaStorage();
     const result = await registerMediaAsset(db, actor, adapter, {
       bytes,
       declaredMimeType: file.type,

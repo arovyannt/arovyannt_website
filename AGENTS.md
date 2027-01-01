@@ -45,6 +45,7 @@ These rules apply across the entire `arovyannt_website` repository. Always read
 - Never allow public registration; `restriction.strict_invite_only` stays enforced until explicitly superseded by the owner.
 - Configurable governance toggles (M04+) require branded confirmation with a typed phrase (e.g. `I CONFIRM`), re-authentication, and audit logging; they must never bypass core auth/authz/audit integrity.
 - During initial delivery (Phase 1), **Shashank Gupta** is the sole development approval authority. Build and test director governance strictly with test accounts and test data; do not involve actual directors or activate live approval cycles without explicit owner consent.
+- **Continuous caching & performance optimization (Permanent):** Every applicable milestone must evaluate caching, query efficiency, resource utilization, cache invalidation, security boundaries, and measurable performance regressions during implementation. **M11** is reserved for consolidated hardening and benchmarking — never the first implementation of performance optimization.
 
 ## 4. Dual Knowledge Management Contract (Permanent)
 

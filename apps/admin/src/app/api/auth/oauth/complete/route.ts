@@ -17,7 +17,9 @@ import {
 } from '@arovyannt/db';
 import {
   REAUTH_BIND_COOKIE,
+  REAUTH_RETURN_COOKIE,
   getClientIp,
+  sanitizeWorkflowReturnPath,
   setSessionCookie,
 } from '../../../../../lib/admin-context';
 
@@ -138,6 +140,7 @@ export async function GET(req: NextRequest) {
         sessionId: string;
         userId: string;
         email: string;
+        returnPath?: string;
       };
       // Consume single-use binding row atomically.
       const consumed = await db
@@ -191,7 +194,18 @@ export async function GET(req: NextRequest) {
       });
 
       const nextPath = user.twoFactorEnabled ? '/mfa/verify' : '/mfa/enroll';
-      return clearReauthCookie(NextResponse.redirect(new URL(nextPath, baseUrl)));
+      const res = clearReauthCookie(NextResponse.redirect(new URL(nextPath, baseUrl)));
+      const safeReturn = sanitizeWorkflowReturnPath(bound.returnPath);
+      if (safeReturn) {
+        res.cookies.set(REAUTH_RETURN_COOKIE, safeReturn, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: baseUrl.startsWith('https://'),
+          path: '/',
+          maxAge: 600,
+        });
+      }
+      return res;
     }
 
     // Standard Google sign-in flow: remove transient Better Auth session and mint app session.

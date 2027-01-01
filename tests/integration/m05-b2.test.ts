@@ -349,6 +349,7 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
         filename: 'policy.png',
         envPrefix: 'test',
         altText: 'Policy banner',
+        skipOptimization: true,
       });
       // Private by default: absent from public_published_media_v
       expect(await listPublishedMedia(readerExec)).toHaveLength(0);
@@ -448,6 +449,7 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
         declaredMimeType: 'image/png',
         filename: 'unused.png',
         envPrefix: 'test',
+        skipOptimization: true,
       });
       // Another CM cannot delete cm1's media
       await expect(deleteMediaAssetSafely(db, actors.cm2!, storage, unref.id)).rejects.toThrow(

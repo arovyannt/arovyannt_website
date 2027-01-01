@@ -16,6 +16,20 @@ import { getAdminRuntimeEnv, getDb, type AppDb } from '@arovyannt/db';
 import { AppError, createCorrelationId, nowUtcIso } from '@arovyannt/utils';
 
 export const REAUTH_BIND_COOKIE = 'arovyannt_reauth_bind';
+export const REAUTH_RETURN_COOKIE = 'arovyannt_reauth_return';
+
+/**
+ * Strict internal-route allowlist for post-OAuth urgent-publishing continuation.
+ * Rejects protocol-relative URLs, external hosts, arbitrary queries, credentials, or draft text.
+ */
+export function sanitizeWorkflowReturnPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^\/content\/ci_[a-f0-9]+(\?tab=workflow)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
 
 export async function getCookieSessionToken(): Promise<string | undefined> {
   const store = await cookies();

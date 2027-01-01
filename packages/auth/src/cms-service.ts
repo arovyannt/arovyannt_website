@@ -162,26 +162,25 @@ async function pruneOrdinarySnapshots(
   if (snapshots.length <= ORDINARY_PUBLISHED_SNAPSHOT_LIMIT) return 0;
 
   // Protect revisions pinned by active approval requests or pending schedules (D-38).
-  const [activeApprovals, activeSchedules] = await Promise.all([
-    tx
-      .select({ revisionId: contentApprovalRequests.revisionId })
-      .from(contentApprovalRequests)
-      .where(
-        and(
-          eq(contentApprovalRequests.contentItemId, contentItemId),
-          inArray(contentApprovalRequests.status, ['pending', 'changes_requested', 'approved']),
-        ),
+  // Execute sequentially on `tx` to avoid `pg@9` concurrent-query deprecation warnings.
+  const activeApprovals = await tx
+    .select({ revisionId: contentApprovalRequests.revisionId })
+    .from(contentApprovalRequests)
+    .where(
+      and(
+        eq(contentApprovalRequests.contentItemId, contentItemId),
+        inArray(contentApprovalRequests.status, ['pending', 'changes_requested', 'approved']),
       ),
-    tx
-      .select({ revisionId: contentSchedules.revisionId })
-      .from(contentSchedules)
-      .where(
-        and(
-          eq(contentSchedules.contentItemId, contentItemId),
-          eq(contentSchedules.status, 'pending'),
-        ),
+    );
+  const activeSchedules = await tx
+    .select({ revisionId: contentSchedules.revisionId })
+    .from(contentSchedules)
+    .where(
+      and(
+        eq(contentSchedules.contentItemId, contentItemId),
+        eq(contentSchedules.status, 'pending'),
       ),
-  ]);
+    );
 
   const protectedIds = new Set<string>([
     currentPublishedRevisionId,

@@ -77,6 +77,14 @@ When eligible peer directors drop below the required quorum, execution is intent
 
 Browser extensions (for example ColorZilla adding `cz-shortcut-listen="true"` to `<body>`) can trigger React hydration warnings locally without indicating an application defect. Re-test in a clean incognito profile with extensions disabled before filing a bug.
 
+## Media Upload Failures (`/media`)
+
+- **Exceeds size limit (`5 MB` image / `10 MB` PDF):** Compress or resize the source file before uploading. On hosted S3/R2 deployments, files over `4 MB` automatically use the two-phase presigned staging flow to bypass Vercel's `4.5 MB` request body cap.
+- **Direct storage upload / CORS failure:** Confirm the R2 bucket CORS rule explicitly permits `PUT` from the active Admin origin with `content-type`, `content-length`, and `x-amz-content-sha256` headers. Do not enable public bucket access to bypass CORS.
+- **Unsupported signature / MIME mismatch:** Only verified raster `PNG`, `JPEG`, `WebP`, `AVIF`, and structurally valid `PDF` (`%%EOF` present) files are accepted. Renamed SVGs, HTML, videos, and files exceeding `40 MP` / `16,384 px` are rejected and quarantined automatically.
+- **Deletion blocked (`HTTP 409`):** The asset is referenced by a draft, published, retained revision, or legal archive record. Remove references before retrying deletion.
+- **Private preview returns `404`:** Unvalidated `uploading` or `quarantined` staging records are intentionally blocked from preview until server verification finishes.
+
 ## Related Guides
 
 - [Authentication](./authentication.md)

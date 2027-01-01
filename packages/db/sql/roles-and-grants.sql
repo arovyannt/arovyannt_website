@@ -104,7 +104,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"runtime_role";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"runtime_role";
 REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM :"runtime_role";
 
--- Ordinary application tables (38 total: 19 M04 + 19 M05): SELECT, INSERT, UPDATE, DELETE only
+-- Ordinary application tables (39 total: 19 M04 + 20 M05): SELECT, INSERT, UPDATE, DELETE only
 -- (`roles`, `permissions`, `role_permissions` are SELECT-only below; `audit_*` & `legal_content_versions` are append-only below.)
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   users,
@@ -126,12 +126,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   notification_events,
   notification_recipients,
   notification_attempts,
-  -- M05 Batch B1 ordinary application tables (19; legal_content_versions is append-only below)
+  -- M05 Batch B1/C ordinary application tables (20; legal_content_versions is append-only below)
   content_items,
   content_revisions,
   content_approval_requests,
   content_approval_decisions,
   content_schedules,
+  media_objects,
   media_assets,
   content_media_refs,
   cache_invalidation_events,

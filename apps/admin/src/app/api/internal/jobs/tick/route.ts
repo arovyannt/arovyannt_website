@@ -7,6 +7,7 @@ import {
   INTERNAL_HEADER_TIMESTAMP,
   consumeInternalReplayNonce,
   consumeRateLimit,
+  executeCacheInvalidationJob,
   executeScheduledPublicationJob,
   runInternalJobTick,
   verifyInternalRequestSignature,
@@ -85,6 +86,13 @@ export async function POST(req: Request) {
       limit: parsed.data.limit,
       handlers: {
         'content.publish_scheduled': async (txDb, job) => executeScheduledPublicationJob(txDb, job),
+        'cache.invalidate_public': async (txDb, job, signal) =>
+          executeCacheInvalidationJob(txDb, job, {
+            targetUrl: serverEnv.PUBLIC_WEB_REVALIDATE_URL,
+            secret: serverEnv.REVALIDATE_SECRET,
+            appEnv: runtimeEnv.appEnv,
+            signal,
+          }),
       },
     });
 
