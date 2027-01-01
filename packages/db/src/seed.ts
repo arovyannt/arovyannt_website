@@ -1,5 +1,4 @@
 import { MANDATORY_CORE_POLICY_KEYS, type PermissionKey, type RoleKey } from '@arovyannt/contracts';
-import { eq } from 'drizzle-orm';
 import { assertDatabaseEnvironmentMatch, type AppDb } from './client';
 import {
   appSettings,
@@ -624,91 +623,93 @@ export async function seedDatabase(
   // Explicit provisioning allows initial stamping only when the marker row does not exist yet.
   await assertDatabaseEnvironmentMatch(db, activeEnv, { requireMarker: false });
 
-  for (const role of SEED_ROLES) {
-    await db.insert(roles).values(role).onConflictDoNothing({ target: roles.key });
-  }
-
-  for (const perm of SEED_PERMISSIONS) {
-    await db.insert(permissions).values(perm).onConflictDoNothing({ target: permissions.key });
-  }
-
-  // Synchronize seeded role permission sets idempotently.
-  for (const [roleKey, perms] of Object.entries(ROLE_PERMISSION_MAP) as Array<
-    [RoleKey, readonly PermissionKey[]]
-  >) {
-    await db.delete(rolePermissions).where(eq(rolePermissions.roleKey, roleKey));
-    for (const permKey of perms) {
-      await db
-        .insert(rolePermissions)
-        .values({ roleKey, permissionKey: permKey })
-        .onConflictDoNothing();
+  // Strictly additive & transactional: never deletes existing role grants, overrides, users,
+  // governance policies, or audit history (safe to re-run against populated environments).
+  await db.transaction(async (tx) => {
+    for (const role of SEED_ROLES) {
+      await tx.insert(roles).values(role).onConflictDoNothing({ target: roles.key });
     }
-  }
 
-  for (const policy of SEED_POLICIES) {
-    await db
-      .insert(governancePolicies)
-      .values(policy)
-      .onConflictDoNothing({ target: governancePolicies.key });
-  }
-
-  await db
-    .insert(appSettings)
-    .values({
-      key: 'environment.identity',
-      valueJson: { appEnv: activeEnv },
-      description: 'Immutable environment marker preventing accidental cross-environment access.',
-      isProtected: true,
-    })
-    .onConflictDoNothing({ target: appSettings.key });
-
-  await db
-    .insert(appSettings)
-    .values({
-      key: 'governance.operating_mode',
-      valueJson: { mode: 'initial_delivery' },
-      description: 'Active governance mode: initial_delivery or formal_director_governance.',
-      isProtected: true,
-    })
-    .onConflictDoNothing({ target: appSettings.key });
-
-  await db
-    .insert(appSettings)
-    .values({
-      key: 'security.session_policy',
-      valueJson: {
-        inactivityTimeoutMinutes: 15,
-        absoluteExpiryHours: 12,
-        routineFreshAuthWindowMinutes: 40,
-        criticalFreshAuthWindowMinutes: 5,
-        freshAuthWindowMinutes: 5,
-        totpMaxFailedAttempts: 5,
-        totpLockoutMinutes: 15,
-      },
-      description:
-        'Server-enforced session expiry and tiered re-authentication windows (D-30, D-35).',
-      isProtected: true,
-    })
-    .onConflictDoNothing({ target: appSettings.key });
-
-  let allowlistCount = 0;
-  if (options.includeSyntheticAllowlist) {
-    for (let idx = 0; idx < SYNTHETIC_DIRECTOR_EMAILS.length; idx++) {
-      const email = SYNTHETIC_DIRECTOR_EMAILS[idx];
-      if (!email) continue;
-      await db
-        .insert(emailAllowlist)
-        .values({
-          id: `allow-synth-dir-${idx + 1}`,
-          email,
-          status: 'allowed',
-          roleKey: 'director',
-          note: `Synthetic test director ${idx + 1} (Phase 1 testing only).`,
-        })
-        .onConflictDoNothing({ target: emailAllowlist.email });
-      allowlistCount++;
+    for (const perm of SEED_PERMISSIONS) {
+      await tx.insert(permissions).values(perm).onConflictDoNothing({ target: permissions.key });
     }
-  }
+
+    for (const [roleKey, perms] of Object.entries(ROLE_PERMISSION_MAP) as Array<
+      [RoleKey, readonly PermissionKey[]]
+    >) {
+      for (const permKey of perms) {
+        await tx
+          .insert(rolePermissions)
+          .values({ roleKey, permissionKey: permKey })
+          .onConflictDoNothing();
+      }
+    }
+
+    for (const policy of SEED_POLICIES) {
+      await tx
+        .insert(governancePolicies)
+        .values(policy)
+        .onConflictDoNothing({ target: governancePolicies.key });
+    }
+
+    await tx
+      .insert(appSettings)
+      .values({
+        key: 'environment.identity',
+        valueJson: { appEnv: activeEnv },
+        description: 'Immutable environment marker preventing accidental cross-environment access.',
+        isProtected: true,
+      })
+      .onConflictDoNothing({ target: appSettings.key });
+
+    await tx
+      .insert(appSettings)
+      .values({
+        key: 'governance.operating_mode',
+        valueJson: { mode: 'initial_delivery' },
+        description: 'Active governance mode: initial_delivery or formal_director_governance.',
+        isProtected: true,
+      })
+      .onConflictDoNothing({ target: appSettings.key });
+
+    await tx
+      .insert(appSettings)
+      .values({
+        key: 'security.session_policy',
+        valueJson: {
+          inactivityTimeoutMinutes: 15,
+          absoluteExpiryHours: 12,
+          routineFreshAuthWindowMinutes: 40,
+          criticalFreshAuthWindowMinutes: 5,
+          freshAuthWindowMinutes: 5,
+          totpMaxFailedAttempts: 5,
+          totpLockoutMinutes: 15,
+        },
+        description:
+          'Server-enforced session expiry and tiered re-authentication windows (D-30, D-35).',
+        isProtected: true,
+      })
+      .onConflictDoNothing({ target: appSettings.key });
+
+    if (options.includeSyntheticAllowlist) {
+      for (let idx = 0; idx < SYNTHETIC_DIRECTOR_EMAILS.length; idx++) {
+        const email = SYNTHETIC_DIRECTOR_EMAILS[idx];
+        if (!email) continue;
+        await tx
+          .insert(emailAllowlist)
+          .values({
+            id: `allow-synth-dir-${idx + 1}`,
+            email,
+            status: 'allowed',
+            roleKey: 'director',
+            note: `Synthetic test director ${idx + 1} (Phase 1 testing only).`,
+          })
+          .onConflictDoNothing({ target: emailAllowlist.email });
+      }
+    }
+  });
+
+  const allowlistCount = options.includeSyntheticAllowlist ? SYNTHETIC_DIRECTOR_EMAILS.length : 0;
 
   return {
     roles: SEED_ROLES.length,

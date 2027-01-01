@@ -4,6 +4,8 @@ import { check, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-
 /**
  * Append-only tamper-resistant audit trail with revision references for large payloads.
  * Runtime database role receives SELECT + INSERT only (UPDATE/DELETE/TRUNCATE revoked).
+ * Migration `0004_audit_chain_uniqueness.sql` enforces DB-level single-genesis and unique
+ * non-null `previous_event_hash` partial indexes (paired with `pg_advisory_xact_lock` in `audit.ts`).
  * Requirement refs: 06-M01..06-M07, 15-M06.
  */
 

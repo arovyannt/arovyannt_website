@@ -18,7 +18,7 @@ sources:
   - packages/contracts/src/auth.ts
   - packages/db/src/seed.ts
   - packages/auth/src/rbac.ts
-lastVerified: 2026-12-29
+lastVerified: 2027-01-01
 keywords:
   - roles
   - permissions
@@ -53,6 +53,7 @@ Effective permissions are calculated on every authenticated request as:
 - Explicit **deny** always overrides both role permissions and explicit grants.
 - Users cannot grant permissions to themselves.
 - Governance voting (`governance:requests:review`) and execution (`governance:requests:execute`) rights are enforced by both RBAC **and** an active allowlisted `director` role check.
+- **Catalog protection (`44` permissions, `115` role mappings):** The application runtime database role holds **`SELECT`-only** access on `roles`, `permissions`, and `role_permissions`; reference-catalogue additions occur strictly through authorized provisioning/migration credentials (`DATABASE_MIGRATION_URL`) using additive, idempotent seeding. Per-user assignments (`user_roles`), overrides (`user_permissions`), and governance policies remain managed through authorized runtime workflows.
 - **Note:** `administrator` does **not** hold `governance:requests:read` and redirects to `/?denied=1` if opening `/governance` directly. See `docs/evidence/M04_MANUAL_ROLE_PERMISSION_MATRIX.md` for the full code-verified acceptance matrix.
 
 ## Related Guides

@@ -674,6 +674,55 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
           timestampSec: nowSec,
         }),
       ).rejects.toThrow(/Replayed/i);
+
+      // Additive seed preserves custom role_permissions rows without wiping.
+      await db
+        .insert(schema.rolePermissions)
+        .values({ roleKey: 'viewer', permissionKey: 'audit:events:read' })
+        .onConflictDoNothing();
+      await seedDatabase(db, { appEnv: 'test' });
+      const customKept = await db
+        .select()
+        .from(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleKey, 'viewer'),
+            eq(schema.rolePermissions.permissionKey, 'audit:events:read'),
+          ),
+        );
+      expect(customKept).toHaveLength(1);
+
+      // Stale worker finishing after lease reclaim must not overwrite active owner's state.
+      const raceJob = await enqueueDurableJob(db, {
+        idempotencyKey: 'lease_race_1',
+        jobType: 'cache.invalidate_public',
+        envMarker: 'test_race',
+        payloadJson: {},
+      });
+      const [claimOne] = await claimDueJobs(db, {
+        workerId: 'worker-old',
+        envMarker: 'test_race',
+      });
+      expect(claimOne?.lockedBy).toBe('worker-old');
+      await db
+        .update(backgroundJobs)
+        .set({ leaseExpiresAtUtc: new Date(Date.now() - 60_000) })
+        .where(eq(backgroundJobs.id, raceJob.jobId));
+      const [claimTwo] = await claimDueJobs(db, {
+        workerId: 'worker-new',
+        envMarker: 'test_race',
+      });
+      expect(claimTwo?.lockedBy).toBe('worker-new');
+      const staleResult = await processClaimedJob(db, claimOne!, {
+        'cache.invalidate_public': async () => ({ status: 'succeeded' }),
+      });
+      expect(staleResult).toBe('cancelled_stale');
+      const [stillOwned] = await db
+        .select()
+        .from(backgroundJobs)
+        .where(eq(backgroundJobs.id, raceJob.jobId));
+      expect(stillOwned?.status).toBe('running');
+      expect(stillOwned?.lockedBy).toBe('worker-new');
     } finally {
       await client.close();
     }

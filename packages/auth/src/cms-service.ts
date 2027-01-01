@@ -594,7 +594,24 @@ export async function submitContentApprovalDecision(
         ? 'rejected'
         : 'changes_requested';
 
-  await db.transaction(async (tx) => {
+  const applied = await db.transaction(async (tx) => {
+    // Conditional transition prevents concurrent edits from being reverted to approved.
+    const updatedReq = await tx
+      .update(contentApprovalRequests)
+      .set({ status: nextStatus, updatedAtUtc: new Date() })
+      .where(
+        and(
+          eq(contentApprovalRequests.id, req.id),
+          inArray(contentApprovalRequests.status, ['pending', 'changes_requested']),
+          eq(contentApprovalRequests.boundPayloadHash, input.expectedPayloadHash),
+        ),
+      )
+      .returning({ id: contentApprovalRequests.id });
+
+    if (updatedReq.length === 0) {
+      return false;
+    }
+
     await tx.insert(contentApprovalDecisions).values({
       id: `cad_${randomUUID().replace(/-/g, '')}`,
       requestId: req.id,
@@ -603,11 +620,16 @@ export async function submitContentApprovalDecision(
       decision: input.decision,
       comment: input.comment,
     });
-    await tx
-      .update(contentApprovalRequests)
-      .set({ status: nextStatus, updatedAtUtc: new Date() })
-      .where(eq(contentApprovalRequests.id, req.id));
+    return true;
   });
+
+  if (!applied) {
+    throw new AppError({
+      code: 'CONFLICT',
+      message: 'Approval request changed or was invalidated concurrently. Reload and retry.',
+      statusCode: 409,
+    });
+  }
 
   await recordAuditEvent(db, {
     actorId: actor.userId,
@@ -716,10 +738,17 @@ export async function publishContentRevision(
       )
       .limit(1);
 
-    if (!contentReq || !contentReq.linkedGovernanceRequestId) {
+    if (
+      !contentReq ||
+      !contentReq.linkedGovernanceRequestId ||
+      contentReq.classification === 'ordinary' ||
+      contentReq.boundPayloadHash !== rev.payloadHash ||
+      contentReq.status === 'invalidated' ||
+      contentReq.status === 'rejected'
+    ) {
       throw new AppError({
         code: 'APPROVAL_REQUIRED',
-        message: 'No linked M04 governance request found for this legal/critical revision.',
+        message: 'No valid linked M04 governance request found for this legal/critical revision.',
         statusCode: 403,
       });
     }
@@ -841,127 +870,158 @@ export async function publishContentRevision(
   let legalVersionId: string | null = null;
   let prunedCount = 0;
 
-  const publishedVersionNumber = await db.transaction(async (tx) => {
-    const nextPubVersion = item.publishedVersionNumber + 1;
-    const updated = await tx
-      .update(contentItems)
-      .set({
-        status: 'published',
-        currentPublishedRevisionId: rev.id,
-        publishedVersionNumber: nextPubVersion,
-        version: sql`${contentItems.version} + 1`,
-        updatedAt: now,
-      })
-      .where(and(eq(contentItems.id, item.id), eq(contentItems.version, input.expectedVersion)))
-      .returning({ publishedVersionNumber: contentItems.publishedVersionNumber });
+  const txResult = await db
+    .transaction(async (tx) => {
+      const updated = await tx
+        .update(contentItems)
+        .set({
+          status: 'published',
+          currentPublishedRevisionId: rev.id,
+          publishedVersionNumber: sql`${contentItems.publishedVersionNumber} + 1`,
+          version: sql`${contentItems.version} + 1`,
+          updatedAt: now,
+        })
+        .where(and(eq(contentItems.id, item.id), eq(contentItems.version, input.expectedVersion)))
+        .returning({ publishedVersionNumber: contentItems.publishedVersionNumber });
 
-    if (updated.length === 0) {
-      return null;
-    }
+      if (updated.length === 0) {
+        return { ok: false as const, reason: 'version_conflict' as const };
+      }
+      const nextPubVersion = updated[0]!.publishedVersionNumber;
 
-    await tx
-      .update(contentRevisions)
-      .set({
-        isPublishedSnapshot: true,
-        publishedAtUtc: now,
-      })
-      .where(eq(contentRevisions.id, rev.id));
-
-    if (input.urgentBypass && approvalRequestIdForUrgent) {
-      await tx.insert(contentApprovalRequests).values({
-        id: approvalRequestIdForUrgent,
-        contentItemId: item.id,
-        revisionId: rev.id,
-        boundPayloadHash: rev.payloadHash,
-        classification: 'ordinary',
-        status: 'published',
-        requestedByUserId: actor.userId,
-        urgentBypassUsed: true,
-        urgentBypassReason: input.urgentReason!.trim(),
-        urgentAckPhrase: URGENT_PUBLISH_ACK_PHRASE,
-      });
-    } else if (input.approvalRequestId) {
       await tx
-        .update(contentApprovalRequests)
-        .set({ status: 'published', updatedAtUtc: now })
-        .where(eq(contentApprovalRequests.id, input.approvalRequestId));
-    }
+        .update(contentRevisions)
+        .set({
+          isPublishedSnapshot: true,
+          publishedAtUtc: now,
+        })
+        .where(eq(contentRevisions.id, rev.id));
 
-    if (isLegalOrCritical && legalGovernanceRequestId && input.legalVersionLabel) {
-      const [prevLegal] = await tx
-        .select({ id: legalContentVersions.id })
-        .from(legalContentVersions)
-        .where(eq(legalContentVersions.contentItemId, item.id))
-        .orderBy(desc(legalContentVersions.publishedAtUtc))
-        .limit(1);
+      if (input.urgentBypass && approvalRequestIdForUrgent) {
+        await tx.insert(contentApprovalRequests).values({
+          id: approvalRequestIdForUrgent,
+          contentItemId: item.id,
+          revisionId: rev.id,
+          boundPayloadHash: rev.payloadHash,
+          classification: 'ordinary',
+          status: 'published',
+          requestedByUserId: actor.userId,
+          urgentBypassUsed: true,
+          urgentBypassReason: input.urgentReason!.trim(),
+          urgentAckPhrase: URGENT_PUBLISH_ACK_PHRASE,
+        });
+      } else if (input.approvalRequestId) {
+        const consumedReq = await tx
+          .update(contentApprovalRequests)
+          .set({ status: 'published', updatedAtUtc: now })
+          .where(
+            isLegalOrCritical
+              ? and(
+                  eq(contentApprovalRequests.id, input.approvalRequestId),
+                  eq(contentApprovalRequests.contentItemId, item.id),
+                  eq(contentApprovalRequests.revisionId, rev.id),
+                  eq(contentApprovalRequests.boundPayloadHash, rev.payloadHash),
+                  inArray(contentApprovalRequests.status, ['pending', 'approved']),
+                )
+              : and(
+                  eq(contentApprovalRequests.id, input.approvalRequestId),
+                  eq(contentApprovalRequests.contentItemId, item.id),
+                  eq(contentApprovalRequests.revisionId, rev.id),
+                  eq(contentApprovalRequests.boundPayloadHash, rev.payloadHash),
+                  eq(contentApprovalRequests.status, 'approved'),
+                ),
+          )
+          .returning({ id: contentApprovalRequests.id });
+        if (consumedReq.length === 0) {
+          throw new Error('APPROVAL_CONSUMED_CONFLICT');
+        }
+      }
 
-      legalVersionId = `lcv_${randomUUID().replace(/-/g, '')}`;
-      await tx.insert(legalContentVersions).values({
-        id: legalVersionId,
+      if (isLegalOrCritical && legalGovernanceRequestId && input.legalVersionLabel) {
+        const [prevLegal] = await tx
+          .select({ id: legalContentVersions.id })
+          .from(legalContentVersions)
+          .where(eq(legalContentVersions.contentItemId, item.id))
+          .orderBy(desc(legalContentVersions.publishedAtUtc))
+          .limit(1);
+
+        legalVersionId = `lcv_${randomUUID().replace(/-/g, '')}`;
+        await tx.insert(legalContentVersions).values({
+          id: legalVersionId,
+          contentItemId: item.id,
+          previousVersionId: prevLegal?.id ?? null,
+          versionLabel: input.legalVersionLabel,
+          effectiveAtUtc: input.legalEffectiveAtUtc ? new Date(input.legalEffectiveAtUtc) : now,
+          bodyAstJson: rev.bodyAstJson,
+          contentHash: rev.payloadHash,
+          approvalRequestId: legalGovernanceRequestId,
+          publishedByUserId: actor.userId,
+          publishedAtUtc: now,
+        });
+      } else {
+        prunedCount = await pruneOrdinarySnapshots(tx, item.id, rev.id);
+      }
+
+      await tx.insert(cacheInvalidationEvents).values({
+        id: `cie_${randomUUID().replace(/-/g, '')}`,
+        eventId: invalidationEventId,
         contentItemId: item.id,
-        previousVersionId: prevLegal?.id ?? null,
-        versionLabel: input.legalVersionLabel,
-        effectiveAtUtc: input.legalEffectiveAtUtc ? new Date(input.legalEffectiveAtUtc) : now,
-        bodyAstJson: rev.bodyAstJson,
-        contentHash: rev.payloadHash,
-        approvalRequestId: legalGovernanceRequestId,
-        publishedByUserId: actor.userId,
-        publishedAtUtc: now,
+        revisionVersion: nextPubVersion,
+        tagsJson: tags,
+        pathsJson: [],
+        urgency: 'immediate',
+        status: 'pending',
       });
-    } else {
-      prunedCount = await pruneOrdinarySnapshots(tx, item.id, rev.id);
-    }
 
-    await tx.insert(cacheInvalidationEvents).values({
-      id: `cie_${randomUUID().replace(/-/g, '')}`,
-      eventId: invalidationEventId,
-      contentItemId: item.id,
-      revisionVersion: nextPubVersion,
-      tagsJson: tags,
-      pathsJson: [],
-      urgency: 'immediate',
-      status: 'pending',
-    });
-
-    await tx.insert(outboxEvents).values({
-      id: `ob_${randomUUID().replace(/-/g, '')}`,
-      eventId: outboxEventId,
-      aggregateType: 'content_item',
-      aggregateId: item.id,
-      eventType: input.urgentBypass ? 'content.published_urgent' : 'content.published',
-      envMarker,
-      payloadJson: {
-        contentItemId: item.id,
-        revisionId: rev.id,
-        publishedVersionNumber: nextPubVersion,
-        invalidationEventId,
-        tags,
-      },
-      status: 'pending',
-    });
-
-    await tx
-      .insert(backgroundJobs)
-      .values({
-        id: `job_${randomUUID().replace(/-/g, '')}`,
-        idempotencyKey: `cache_inv:${invalidationEventId}`,
-        jobType: 'cache.invalidate_public',
+      await tx.insert(outboxEvents).values({
+        id: `ob_${randomUUID().replace(/-/g, '')}`,
+        eventId: outboxEventId,
+        aggregateType: 'content_item',
+        aggregateId: item.id,
+        eventType: input.urgentBypass ? 'content.published_urgent' : 'content.published',
         envMarker,
-        payloadJson: { invalidationEventId, expireZero: false, tags },
-        status: 'queued',
-      })
-      .onConflictDoNothing({ target: backgroundJobs.idempotencyKey });
+        payloadJson: {
+          contentItemId: item.id,
+          revisionId: rev.id,
+          publishedVersionNumber: nextPubVersion,
+          invalidationEventId,
+          tags,
+        },
+        status: 'pending',
+      });
 
-    return nextPubVersion;
-  });
+      await tx
+        .insert(backgroundJobs)
+        .values({
+          id: `job_${randomUUID().replace(/-/g, '')}`,
+          idempotencyKey: `cache_inv:${invalidationEventId}`,
+          jobType: 'cache.invalidate_public',
+          envMarker,
+          payloadJson: { invalidationEventId, expireZero: false, tags },
+          status: 'queued',
+        })
+        .onConflictDoNothing({ target: backgroundJobs.idempotencyKey });
 
-  if (publishedVersionNumber === null) {
+      return { ok: true as const, nextPubVersion };
+    })
+    .catch((err: unknown) => {
+      if (err instanceof Error && err.message === 'APPROVAL_CONSUMED_CONFLICT') {
+        return { ok: false as const, reason: 'approval_conflict' as const };
+      }
+      throw err;
+    });
+
+  if (!txResult.ok) {
     throw new AppError({
       code: 'CONFLICT',
-      message: 'Content item changed concurrently before publishing completed.',
+      message:
+        txResult.reason === 'approval_conflict'
+          ? 'Approval request was already consumed, invalidated, or rejected concurrently.'
+          : 'Content item changed concurrently before publishing completed.',
       statusCode: 409,
     });
   }
+  const publishedVersionNumber = txResult.nextPubVersion;
 
   await recordAuditEvent(db, {
     actorId: actor.userId,
@@ -1324,10 +1384,16 @@ export async function scheduleContentPublication(
       ),
     )
     .limit(1);
-  if (!contentReq || contentReq.boundPayloadHash !== rev.payloadHash) {
+  if (
+    !contentReq ||
+    contentReq.boundPayloadHash !== rev.payloadHash ||
+    contentReq.classification !== item.classification ||
+    contentReq.status === 'invalidated' ||
+    contentReq.status === 'rejected'
+  ) {
     throw new AppError({
       code: 'APPROVAL_REQUIRED',
-      message: 'Approval request does not match this revision payload hash.',
+      message: 'Approval request is invalid, stale, or does not match this revision payload hash.',
       statusCode: 403,
     });
   }
@@ -1531,122 +1597,222 @@ export async function executeScheduledPublicationJob(
   const invalidationEventId = `inv_${randomUUID().replace(/-/g, '')}`;
   const tags = buildContentCacheTags(item.contentType as ContentType, item.slug);
 
-  const ok = await db.transaction(async (tx) => {
-    const [req] = await tx
-      .select()
-      .from(contentApprovalRequests)
-      .where(eq(contentApprovalRequests.id, approvalRequestId))
-      .limit(1);
-    if (!req || req.boundPayloadHash !== rev.payloadHash) {
-      return { ok: false as const, reason: 'Approval request missing or stale.' };
-    }
-    if (item.classification === 'ordinary') {
-      if (req.status !== 'approved') {
-        return { ok: false as const, reason: 'Ordinary approval request is no longer approved.' };
-      }
-    } else {
-      if (!req.linkedGovernanceRequestId) {
-        return { ok: false as const, reason: 'Linked governance request missing.' };
-      }
-      const [gov] = await tx
+  const ok = await db
+    .transaction(async (tx) => {
+      // Re-read & validate approval/quorum inside the transaction before mutating schedule or item.
+      const [req] = await tx
         .select()
-        .from(approvalRequests)
-        .where(eq(approvalRequests.id, req.linkedGovernanceRequestId))
+        .from(contentApprovalRequests)
+        .where(
+          and(
+            eq(contentApprovalRequests.id, approvalRequestId),
+            eq(contentApprovalRequests.contentItemId, item.id),
+            eq(contentApprovalRequests.revisionId, rev.id),
+          ),
+        )
         .limit(1);
       if (
-        !gov ||
-        gov.status !== 'executed' ||
-        gov.payloadHash !== rev.payloadHash ||
-        gov.quorumRequired < 2
+        !req ||
+        req.boundPayloadHash !== rev.payloadHash ||
+        req.classification !== item.classification
       ) {
+        return { ok: false as const, reason: 'Approval request missing or stale.' };
+      }
+      if (item.classification === 'ordinary') {
+        if (req.status !== 'approved') {
+          return { ok: false as const, reason: 'Ordinary approval request is no longer approved.' };
+        }
+        const decisions = await tx
+          .select({ reviewerUserId: contentApprovalDecisions.reviewerUserId })
+          .from(contentApprovalDecisions)
+          .where(
+            and(
+              eq(contentApprovalDecisions.requestId, req.id),
+              eq(contentApprovalDecisions.boundPayloadHash, rev.payloadHash),
+              eq(contentApprovalDecisions.decision, 'approve'),
+            ),
+          );
+        if (!decisions.some((d) => d.reviewerUserId !== req.requestedByUserId)) {
+          return { ok: false as const, reason: 'Independent peer approval decision missing.' };
+        }
+      } else {
+        if (
+          !req.linkedGovernanceRequestId ||
+          req.status === 'invalidated' ||
+          req.status === 'rejected' ||
+          req.status === 'published'
+        ) {
+          return { ok: false as const, reason: 'Linked governance request missing or invalid.' };
+        }
+        const [gov] = await tx
+          .select()
+          .from(approvalRequests)
+          .where(eq(approvalRequests.id, req.linkedGovernanceRequestId))
+          .limit(1);
+        if (
+          !gov ||
+          gov.status !== 'executed' ||
+          gov.targetResourceType !== 'content_item' ||
+          gov.targetResourceId !== item.id ||
+          gov.payloadHash !== rev.payloadHash ||
+          gov.quorumRequired < 2
+        ) {
+          return {
+            ok: false as const,
+            reason: 'Linked M04 director quorum is not executed or hash changed.',
+          };
+        }
+      }
+
+      // Atomically claim the pending schedule row to prevent duplicate concurrent execution.
+      const claimedSchedule = await tx
+        .update(contentSchedules)
+        .set({ status: 'executed', updatedAtUtc: now })
+        .where(
+          and(
+            eq(contentSchedules.id, schedule.id),
+            eq(contentSchedules.status, 'pending'),
+            eq(contentSchedules.scheduleVersion, job.scheduleVersion),
+            eq(contentSchedules.boundPayloadHash, rev.payloadHash),
+          ),
+        )
+        .returning({ id: contentSchedules.id });
+      if (claimedSchedule.length === 0) {
         return {
           ok: false as const,
-          reason: 'Linked M04 director quorum is not executed or hash changed.',
+          reason: 'Schedule was cancelled, superseded, or already executed.',
         };
       }
-    }
 
-    const nextPubVersion = item.publishedVersionNumber + 1;
-    await tx
-      .update(contentRevisions)
-      .set({ isPublishedSnapshot: true, publishedAtUtc: now })
-      .where(eq(contentRevisions.id, rev.id));
-    await tx
-      .update(contentItems)
-      .set({
-        status: 'published',
-        currentPublishedRevisionId: rev.id,
-        publishedVersionNumber: nextPubVersion,
-        version: sql`${contentItems.version} + 1`,
-        updatedAt: now,
-      })
-      .where(eq(contentItems.id, item.id));
-    await tx
-      .update(contentSchedules)
-      .set({ status: 'executed', updatedAtUtc: now })
-      .where(eq(contentSchedules.id, schedule.id));
-    await tx
-      .update(contentApprovalRequests)
-      .set({ status: 'published', updatedAtUtc: now })
-      .where(eq(contentApprovalRequests.id, req.id));
-    await tx.insert(cacheInvalidationEvents).values({
-      id: `cie_${randomUUID().replace(/-/g, '')}`,
-      eventId: invalidationEventId,
-      contentItemId: item.id,
-      revisionVersion: nextPubVersion,
-      tagsJson: tags,
-      pathsJson: [],
-      urgency: 'immediate',
-      status: 'pending',
-    });
-    await tx
-      .insert(backgroundJobs)
-      .values({
-        id: `job_${randomUUID().replace(/-/g, '')}`,
-        idempotencyKey: `cache_inv:${invalidationEventId}`,
-        jobType: 'cache.invalidate_public',
-        envMarker: job.envMarker,
-        payloadJson: { invalidationEventId, expireZero: false, tags },
-        status: 'queued',
-      })
-      .onConflictDoNothing({ target: backgroundJobs.idempotencyKey });
+      const consumedReq = await tx
+        .update(contentApprovalRequests)
+        .set({ status: 'published', updatedAtUtc: now })
+        .where(
+          item.classification === 'ordinary'
+            ? and(
+                eq(contentApprovalRequests.id, req.id),
+                eq(contentApprovalRequests.status, 'approved'),
+                eq(contentApprovalRequests.boundPayloadHash, rev.payloadHash),
+              )
+            : and(
+                eq(contentApprovalRequests.id, req.id),
+                inArray(contentApprovalRequests.status, ['pending', 'approved']),
+                eq(contentApprovalRequests.boundPayloadHash, rev.payloadHash),
+              ),
+        )
+        .returning({ id: contentApprovalRequests.id });
+      if (consumedReq.length === 0) {
+        throw new Error('SCHEDULE_APPROVAL_CONFLICT');
+      }
 
-    if (item.classification === 'ordinary') {
-      await pruneOrdinarySnapshots(tx, item.id, rev.id);
-    } else if (req.linkedGovernanceRequestId) {
-      const [prevLegal] = await tx
-        .select({ id: legalContentVersions.id })
-        .from(legalContentVersions)
-        .where(eq(legalContentVersions.contentItemId, item.id))
-        .orderBy(desc(legalContentVersions.publishedAtUtc))
-        .limit(1);
-      const label =
-        typeof job.payloadJson.legalVersionLabel === 'string' &&
-        job.payloadJson.legalVersionLabel.trim().length > 0
-          ? job.payloadJson.legalVersionLabel.trim().slice(0, 64)
-          : `scheduled-v${nextPubVersion}`;
-      await tx.insert(legalContentVersions).values({
-        id: `lcv_${randomUUID().replace(/-/g, '')}`,
+      // Atomic publishedVersionNumber & version increment avoids stale-read collisions.
+      const [updatedItem] = await tx
+        .update(contentItems)
+        .set({
+          status: 'published',
+          currentPublishedRevisionId: rev.id,
+          publishedVersionNumber: sql`${contentItems.publishedVersionNumber} + 1`,
+          version: sql`${contentItems.version} + 1`,
+          updatedAt: now,
+        })
+        .where(eq(contentItems.id, item.id))
+        .returning({ publishedVersionNumber: contentItems.publishedVersionNumber });
+      const nextPubVersion = updatedItem!.publishedVersionNumber;
+
+      await tx
+        .update(contentRevisions)
+        .set({ isPublishedSnapshot: true, publishedAtUtc: now })
+        .where(eq(contentRevisions.id, rev.id));
+      await tx.insert(cacheInvalidationEvents).values({
+        id: `cie_${randomUUID().replace(/-/g, '')}`,
+        eventId: invalidationEventId,
         contentItemId: item.id,
-        previousVersionId: prevLegal?.id ?? null,
-        versionLabel: label,
-        effectiveAtUtc: now,
-        bodyAstJson: rev.bodyAstJson,
-        contentHash: rev.payloadHash,
-        approvalRequestId: req.linkedGovernanceRequestId,
-        publishedByUserId: schedule.createdByUserId,
-        publishedAtUtc: now,
+        revisionVersion: nextPubVersion,
+        tagsJson: tags,
+        pathsJson: [],
+        urgency: 'immediate',
+        status: 'pending',
       });
-    }
+      await tx.insert(outboxEvents).values({
+        id: `ob_${randomUUID().replace(/-/g, '')}`,
+        eventId: `evt_${randomUUID().replace(/-/g, '')}`,
+        aggregateType: 'content_item',
+        aggregateId: item.id,
+        eventType: 'content.scheduled_published',
+        envMarker: job.envMarker,
+        payloadJson: {
+          contentItemId: item.id,
+          revisionId: rev.id,
+          scheduleId: schedule.id,
+          publishedVersionNumber: nextPubVersion,
+          invalidationEventId,
+          tags,
+        },
+        status: 'pending',
+      });
+      await tx
+        .insert(backgroundJobs)
+        .values({
+          id: `job_${randomUUID().replace(/-/g, '')}`,
+          idempotencyKey: `cache_inv:${invalidationEventId}`,
+          jobType: 'cache.invalidate_public',
+          envMarker: job.envMarker,
+          payloadJson: { invalidationEventId, expireZero: false, tags },
+          status: 'queued',
+        })
+        .onConflictDoNothing({ target: backgroundJobs.idempotencyKey });
 
-    return { ok: true as const, nextPubVersion };
-  });
+      if (item.classification === 'ordinary') {
+        await pruneOrdinarySnapshots(tx, item.id, rev.id);
+      } else if (req.linkedGovernanceRequestId) {
+        const [prevLegal] = await tx
+          .select({ id: legalContentVersions.id })
+          .from(legalContentVersions)
+          .where(eq(legalContentVersions.contentItemId, item.id))
+          .orderBy(desc(legalContentVersions.publishedAtUtc))
+          .limit(1);
+        const label =
+          typeof job.payloadJson.legalVersionLabel === 'string' &&
+          job.payloadJson.legalVersionLabel.trim().length > 0
+            ? job.payloadJson.legalVersionLabel.trim().slice(0, 64)
+            : `scheduled-v${nextPubVersion}`;
+        await tx.insert(legalContentVersions).values({
+          id: `lcv_${randomUUID().replace(/-/g, '')}`,
+          contentItemId: item.id,
+          previousVersionId: prevLegal?.id ?? null,
+          versionLabel: label,
+          effectiveAtUtc: now,
+          bodyAstJson: rev.bodyAstJson,
+          contentHash: rev.payloadHash,
+          approvalRequestId: req.linkedGovernanceRequestId,
+          publishedByUserId: schedule.createdByUserId,
+          publishedAtUtc: now,
+        });
+      }
+
+      return { ok: true as const, nextPubVersion };
+    })
+    .catch((err: unknown) => {
+      if (err instanceof Error && err.message === 'SCHEDULE_APPROVAL_CONFLICT') {
+        return {
+          ok: false as const,
+          reason: 'Approval request was already consumed or invalidated concurrently.',
+        };
+      }
+      throw err;
+    });
 
   if (!ok.ok) {
     await db
       .update(contentSchedules)
       .set({ status: 'cancelled', updatedAtUtc: now })
-      .where(eq(contentSchedules.id, schedule.id));
+      .where(
+        and(
+          eq(contentSchedules.id, schedule.id),
+          eq(contentSchedules.status, 'pending'),
+          eq(contentSchedules.scheduleVersion, job.scheduleVersion),
+        ),
+      );
     return { status: 'cancelled_stale', reason: ok.reason };
   }
 

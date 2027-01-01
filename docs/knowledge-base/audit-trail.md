@@ -15,7 +15,7 @@ status: implemented
 sources:
   - packages/auth/src/audit.ts
   - apps/admin/src/components/audit-view.tsx
-lastVerified: 2026-12-28
+lastVerified: 2027-01-01
 keywords:
   - audit
   - logs
@@ -33,7 +33,8 @@ The Audit Trail is restricted to roles holding `audit:events:read` (Super Admini
 ## Integrity Model & Honest Limitations
 
 - Audit rows are **protected, append-only, and SHA-256 hash-chained** (`previousEventHash` → `eventHash`).
-- The least-privilege application runtime database role has `UPDATE` and `DELETE` revoked on audit tables.
+- Chain-head selection and appends are **serialized across concurrent connections** via PostgreSQL transaction-scoped advisory locking (`pg_advisory_xact_lock`) with strictly monotonic timestamps for new events and database-level unique partial indexes preventing chain forks or duplicate genesis records.
+- The least-privilege application runtime database role has `UPDATE`, `DELETE`, and `TRUNCATE` revoked on audit tables (and is `SELECT`-only on `roles`, `permissions`, and `role_permissions`).
 - **Limitation:** This protects against application-level modification, not against a privileged database owner or hosting-platform administrator rewriting tables directly. Do not claim external database-owner tamper resistance without independent off-site anchoring.
 
 ## Searching, Filtering, and Details

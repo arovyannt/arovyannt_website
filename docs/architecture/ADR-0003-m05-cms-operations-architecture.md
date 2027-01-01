@@ -1,6 +1,6 @@
 # ADR-0003 — M05 Structured CMS, Operations, Durable Jobs & Cache Architecture
 
-- **Status:** **Batch A Closed (31 Dec 2026)** · **Batch B1 Accepted & Verified on Neon Dev/Preview (1 Jan 2027)** · **Batch B2 Backend Implemented Locally (Pending Owner Review)** — Batch C–F not yet started
+- **Status:** **Batch A Closed (31 Dec 2026)** · **Batch B1 Verified (Dev/Preview, `d7e7624`)** · **Batch B2 Hardened & Security-Verified (Pending Final Acceptance, `388277a` + uncommitted hardening)** — Batch C–F not yet started
 - **Date:** 2026-12-31
 - **Decision Authority:** Shashank Gupta (sole Phase 1 approval authority)
 - **Full Validation Blueprint:** [M05_ARCHITECTURE_VALIDATION.md](./M05_ARCHITECTURE_VALIDATION.md)
@@ -26,5 +26,9 @@ Following M04 formal closure on `develop` (`686fbb8`, PR #4), Milestone 05 intro
 ## Consequences & Open Approvals
 
 - **Batch B1** (additive Drizzle schema, migrations `0002`/`0003`, `security_barrier` views, hardened roles/grants, DB permission tests) is accepted and verified on **Neon PostgreSQL 18.7 `development` and `preview`**. Neon `production` remains untouched.
-- **Batch B2** (contracts, `44`-key RBAC seed definitions, `@arovyannt/db/public-reader`, provider-independent media adapter, CMS/approval/schedule/retention/rollback service, HMAC/nonce replay guard, durable PostgreSQL job queue, and `POST /api/internal/jobs/tick`) is implemented locally and pending owner review. Re-seeding live Neon `development`/`preview` with the 21 new M05 permission keys, setting `INTERNAL_JOB_SECRET`, exercising `/api/internal/jobs/tick` over live HTTP, and starting Batch C–F require separate explicit owner authorization.
+- **Batch B2 Security Corrections (1 Jan 2027):**
+  - **Audit hash-chain integrity (`packages/auth/src/audit.ts`, `0004_audit_chain_uniqueness.sql`):** Serialized chain-head selection and append via transaction-scoped `pg_advisory_xact_lock(4819203711559::bigint)` (PgBouncer transaction-pooling safe; compatible with PGlite and nested `SAVEPOINT`s), enforced strictly monotonic `occurred_at_utc` for new events (+1ms only on sub-ms bursts), and added additive partial unique indexes (`audit_events_previous_event_hash_unique`, `audit_events_single_genesis_unique`) without altering existing rows (`0` historical defects in `146` dev / `174` preview rows). Rejected UUIDv7/timestamps alone (still fork under concurrency), process-local mutexes (broken multi-instance), single-row counter tables (extra DDL/grants), and `BIGSERIAL` without locking (non-commit order).
+  - **RBAC catalogue least privilege (`packages/db/sql/roles-and-grants.sql`):** Restricted `arovyannt_runtime*` to **`SELECT`-only** on `roles`, `permissions`, and `role_permissions` (`INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` revoked + fail-closed post-assertions; mutations strictly via `DATABASE_MIGRATION_URL` / seed). Verified `user_roles`, `user_permissions`, and `governance_policies` retain runtime DML. Rolled out cleanly to Neon `development` and `preview` (`13/13` negative denials each).
+  - **Governance architecture decision:** Owner retains the current `5`-role, `44`-permission, `10`-policy governance architecture and defers permission/policy consolidation.
+- **Open / owner action required:** paste the prepared Preview `INTERNAL_JOB_SECRET` into Vercel Preview environment variables (hosted Preview tick test remains pending), review the P2/P3 optional improvement inventory in [PENDING_DECISIONS.md](../decisions/PENDING_DECISIONS.md), and authorize Batch C–F separately. Neon `production` remains untouched.
 - Carried-forward M04 deferred follow-up register (`D-28`, `D-32`/`D-34`, `P-DEPS`, `P-AUTH`, Gmail Spam, Firefox macOS crash, `E11`, manual screen reader) remains open and **is not risk-accepted or waived**.

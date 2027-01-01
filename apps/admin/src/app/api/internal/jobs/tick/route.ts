@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     if (!rl.allowed) {
       return NextResponse.json(
         { error: { code: 'RATE_LIMITED', message: 'Internal tick rate limit exceeded.' } },
-        { status: 429 },
+        { status: 429, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 

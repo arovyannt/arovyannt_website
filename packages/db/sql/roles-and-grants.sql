@@ -104,7 +104,8 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"runtime_role";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"runtime_role";
 REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM :"runtime_role";
 
--- Ordinary application tables (41 total: 22 M04 + 19 M05): SELECT, INSERT, UPDATE, DELETE only
+-- Ordinary application tables (38 total: 19 M04 + 19 M05): SELECT, INSERT, UPDATE, DELETE only
+-- (`roles`, `permissions`, `role_permissions` are SELECT-only below; `audit_*` & `legal_content_versions` are append-only below.)
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   users,
   sessions,
@@ -112,9 +113,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   verifications,
   two_factor,
   mfa_recovery_codes,
-  roles,
-  permissions,
-  role_permissions,
   user_roles,
   user_permissions,
   email_allowlist,
@@ -149,6 +147,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   health_check_runs,
   health_check_findings
 TO :"runtime_role";
+
+-- RBAC reference catalogues: SELECT ONLY for runtime (mutations strictly via migration/seed identity)
+GRANT SELECT ON TABLE roles, permissions, role_permissions TO :"runtime_role";
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE roles, permissions, role_permissions FROM :"runtime_role";
 
 -- Append-only tamper-resistant audit tables: SELECT + INSERT ONLY
 GRANT SELECT, INSERT ON TABLE audit_events, audit_revisions TO :"runtime_role";
@@ -293,6 +295,17 @@ BEGIN
        OR has_table_privilege(v_target, format('public.%I', v_bad), 'DELETE')
        OR has_table_privilege(v_target, format('public.%I', v_bad), 'TRUNCATE') THEN
       RAISE EXCEPTION 'Runtime role "%" retains forbidden write/truncate privilege on "%".', v_target, v_bad;
+    END IF;
+  END LOOP;
+
+  FOR v_bad IN
+    SELECT unnest(ARRAY['roles', 'permissions', 'role_permissions'])
+  LOOP
+    IF has_table_privilege(v_target, format('public.%I', v_bad), 'INSERT')
+       OR has_table_privilege(v_target, format('public.%I', v_bad), 'UPDATE')
+       OR has_table_privilege(v_target, format('public.%I', v_bad), 'DELETE')
+       OR has_table_privilege(v_target, format('public.%I', v_bad), 'TRUNCATE') THEN
+      RAISE EXCEPTION 'Runtime role "%" retains forbidden write/truncate privilege on RBAC catalogue "%".', v_target, v_bad;
     END IF;
   END LOOP;
 

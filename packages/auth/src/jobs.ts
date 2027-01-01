@@ -23,6 +23,7 @@ export interface ClaimedJob {
   attemptCount: number;
   maxAttempts: number;
   scheduleVersion: number;
+  lockedBy: string;
 }
 
 export type JobHandlerOutcome =
@@ -132,7 +133,8 @@ export async function claimDueJobs(
         j.payload_json,
         j.attempt_count,
         j.max_attempts,
-        j.schedule_version
+        j.schedule_version,
+        j.locked_by
     `);
 
     const rows = (res as { rows?: Array<Record<string, unknown>> }).rows ?? [];
@@ -145,6 +147,7 @@ export async function claimDueJobs(
       attemptCount: Number(r.attempt_count),
       maxAttempts: Number(r.max_attempts),
       scheduleVersion: Number(r.schedule_version),
+      lockedBy: String(r.locked_by ?? options.workerId),
     }));
   });
 }
@@ -165,10 +168,30 @@ export async function processClaimedJob(
   const timeoutMs = Math.min(60_000, Math.max(500, options.timeoutMs ?? 20_000));
   const handler = handlers[job.jobType];
 
+  const ownedLeaseWhere = and(
+    eq(backgroundJobs.id, job.id),
+    eq(backgroundJobs.status, 'running'),
+    eq(backgroundJobs.attemptCount, job.attemptCount),
+    eq(backgroundJobs.lockedBy, job.lockedBy),
+  );
+
   if (!handler) {
     const finishedAt = new Date();
     const errText = `No registered handler for job_type "${job.jobType}".`;
     await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(backgroundJobs)
+        .set({
+          status: 'dead_letter',
+          lastErrorRedacted: errText,
+          lockedAtUtc: null,
+          leaseExpiresAtUtc: null,
+          lockedBy: null,
+          updatedAtUtc: finishedAt,
+        })
+        .where(ownedLeaseWhere)
+        .returning({ id: backgroundJobs.id });
+      if (updated.length === 0) return;
       await tx.insert(jobAttempts).values({
         id: `ja_${randomUUID().replace(/-/g, '')}`,
         jobId: job.id,
@@ -179,17 +202,6 @@ export async function processClaimedJob(
         outcome: 'failed',
         errorSummaryRedacted: errText,
       });
-      await tx
-        .update(backgroundJobs)
-        .set({
-          status: 'dead_letter',
-          lastErrorRedacted: errText,
-          lockedAtUtc: null,
-          leaseExpiresAtUtc: null,
-          lockedBy: null,
-          updatedAtUtc: finishedAt,
-        })
-        .where(eq(backgroundJobs.id, job.id));
     });
     return 'dead_letter';
   }
@@ -206,7 +218,20 @@ export async function processClaimedJob(
     const outcome = result?.status === 'cancelled_stale' ? 'cancelled_stale' : 'succeeded';
     const note = result?.status === 'cancelled_stale' ? result.reason.slice(0, 500) : null;
 
-    await db.transaction(async (tx) => {
+    const committed = await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(backgroundJobs)
+        .set({
+          status: outcome,
+          lastErrorRedacted: note,
+          lockedAtUtc: null,
+          leaseExpiresAtUtc: null,
+          lockedBy: null,
+          updatedAtUtc: finishedAt,
+        })
+        .where(ownedLeaseWhere)
+        .returning({ id: backgroundJobs.id });
+      if (updated.length === 0) return false;
       await tx.insert(jobAttempts).values({
         id: `ja_${randomUUID().replace(/-/g, '')}`,
         jobId: job.id,
@@ -217,20 +242,10 @@ export async function processClaimedJob(
         outcome,
         errorSummaryRedacted: note,
       });
-      await tx
-        .update(backgroundJobs)
-        .set({
-          status: outcome,
-          lastErrorRedacted: note,
-          lockedAtUtc: null,
-          leaseExpiresAtUtc: null,
-          lockedBy: null,
-          updatedAtUtc: finishedAt,
-        })
-        .where(eq(backgroundJobs.id, job.id));
+      return true;
     });
 
-    return outcome;
+    return committed ? outcome : 'cancelled_stale';
   } catch (err) {
     const finishedAt = new Date();
     const errText = redactErrorText(err);
@@ -241,18 +256,8 @@ export async function processClaimedJob(
       ? startedAt
       : new Date(finishedAt.getTime() + computeBackoffMs(job.attemptCount));
 
-    await db.transaction(async (tx) => {
-      await tx.insert(jobAttempts).values({
-        id: `ja_${randomUUID().replace(/-/g, '')}`,
-        jobId: job.id,
-        attemptNumber: job.attemptCount,
-        startedAtUtc: startedAt,
-        finishedAtUtc: finishedAt,
-        durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
-        outcome: isTimeout ? 'timed_out' : 'failed',
-        errorSummaryRedacted: errText,
-      });
-      await tx
+    const committed = await db.transaction(async (tx) => {
+      const updated = await tx
         .update(backgroundJobs)
         .set({
           status: nextStatus,
@@ -263,9 +268,23 @@ export async function processClaimedJob(
           lockedBy: null,
           updatedAtUtc: finishedAt,
         })
-        .where(eq(backgroundJobs.id, job.id));
+        .where(ownedLeaseWhere)
+        .returning({ id: backgroundJobs.id });
+      if (updated.length === 0) return false;
+      await tx.insert(jobAttempts).values({
+        id: `ja_${randomUUID().replace(/-/g, '')}`,
+        jobId: job.id,
+        attemptNumber: job.attemptCount,
+        startedAtUtc: startedAt,
+        finishedAtUtc: finishedAt,
+        durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+        outcome: isTimeout ? 'timed_out' : 'failed',
+        errorSummaryRedacted: errText,
+      });
+      return true;
     });
 
+    if (!committed) return 'cancelled_stale';
     return exhausted ? 'dead_letter' : 'failed';
   } finally {
     clearTimeout(timer);
@@ -316,7 +335,12 @@ export async function applyCacheInvalidationEvent(
       await db
         .update(cacheInvalidationEvents)
         .set({ status: 'applied', appliedAtUtc: new Date() })
-        .where(eq(cacheInvalidationEvents.id, evt.id));
+        .where(
+          and(
+            eq(cacheInvalidationEvents.id, evt.id),
+            ne(cacheInvalidationEvents.status, 'applied'),
+          ),
+        );
       return 'skipped_stale';
     }
   }
@@ -337,7 +361,9 @@ export async function applyCacheInvalidationEvent(
         appliedAtUtc: new Date(),
         lastErrorRedacted: null,
       })
-      .where(eq(cacheInvalidationEvents.id, evt.id));
+      .where(
+        and(eq(cacheInvalidationEvents.id, evt.id), ne(cacheInvalidationEvents.status, 'applied')),
+      );
     return 'applied';
   } catch (err) {
     await db

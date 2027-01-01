@@ -17,6 +17,8 @@ async function main() {
     return;
   }
 
+  // Remote PostgreSQL requires DATABASE_MIGRATION_URL because runtime roles are SELECT-only
+  // on `roles`, `permissions`, and `role_permissions` (see roles-and-grants.sql).
   if (!env.migrationUrl) {
     throw new Error('DATABASE_MIGRATION_URL (or DATABASE_URL) is required to seed.');
   }
