@@ -20,6 +20,10 @@
       "types": "./src/client.ts",
       "default": "./src/client.ts"
     },
+    "./public-reader": {
+      "types": "./src/public-reader.ts",
+      "default": "./src/public-reader.ts"
+    },
     "./seed": {
       "types": "./src/seed.ts",
       "default": "./src/seed.ts"

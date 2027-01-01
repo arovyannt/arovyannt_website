@@ -1,6 +1,6 @@
 # ADR-0003 — M05 Structured CMS, Operations, Durable Jobs & Cache Architecture
 
-- **Status:** **Accepted — Batch A Closed (31 December 2026)** · **Batch B1 Authorized Only** (Batch B2–F not yet implemented)
+- **Status:** **Batch A Closed (31 Dec 2026)** · **Batch B1 Accepted & Verified on Neon Dev/Preview (1 Jan 2027)** · **Batch B2 Backend Implemented Locally (Pending Owner Review)** — Batch C–F not yet started
 - **Date:** 2026-12-31
 - **Decision Authority:** Shashank Gupta (sole Phase 1 approval authority)
 - **Full Validation Blueprint:** [M05_ARCHITECTURE_VALIDATION.md](./M05_ARCHITECTURE_VALIDATION.md)
@@ -25,5 +25,6 @@ Following M04 formal closure on `develop` (`686fbb8`, PR #4), Milestone 05 intro
 
 ## Consequences & Open Approvals
 
-- **Batch B1 Authorized Only** (additive Drizzle schema, migration `0002`, views, roles/grants, DB permission tests). Batch B2+ require separate explicit owner authorization.
+- **Batch B1** (additive Drizzle schema, migrations `0002`/`0003`, `security_barrier` views, hardened roles/grants, DB permission tests) is accepted and verified on **Neon PostgreSQL 18.7 `development` and `preview`**. Neon `production` remains untouched.
+- **Batch B2** (contracts, `44`-key RBAC seed definitions, `@arovyannt/db/public-reader`, provider-independent media adapter, CMS/approval/schedule/retention/rollback service, HMAC/nonce replay guard, durable PostgreSQL job queue, and `POST /api/internal/jobs/tick`) is implemented locally and pending owner review. Re-seeding live Neon `development`/`preview` with the 21 new M05 permission keys, setting `INTERNAL_JOB_SECRET`, exercising `/api/internal/jobs/tick` over live HTTP, and starting Batch C–F require separate explicit owner authorization.
 - Carried-forward M04 deferred follow-up register (`D-28`, `D-32`/`D-34`, `P-DEPS`, `P-AUTH`, Gmail Spam, Firefox macOS crash, `E11`, manual screen reader) remains open and **is not risk-accepted or waived**.

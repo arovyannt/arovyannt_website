@@ -58,6 +58,28 @@ export const PermissionKeySchema = z.enum([
   'system:diagnostics:read',
   'content:read',
   'content:write',
+  // M05 Batch B2 permissions (D-36..D-46)
+  'content:preview',
+  'content:approve_ordinary',
+  'content:publish_ordinary',
+  'content:publish_urgent',
+  'content:publish_legal',
+  'content:unpublish',
+  'content:rollback',
+  'content:schedule',
+  'media:read',
+  'media:upload',
+  'media:delete',
+  'subscriptions:read',
+  'subscriptions:manage',
+  'newsletter:read',
+  'newsletter:manage',
+  'newsletter:export_delete',
+  'jobs:read',
+  'jobs:retry',
+  'ops:health:read',
+  'ops:maintenance:run',
+  'analytics:read',
 ]);
 export type PermissionKey = z.infer<typeof PermissionKeySchema>;
 
@@ -192,6 +214,10 @@ export const SENSITIVE_OPERATION_REAUTH_TIERS = {
   'access.invitation.revoke': 'routine',
   'access.user.set_status_non_privileged': 'routine',
   'governance.request.execute_routine': 'routine',
+  'content.publish_ordinary': 'routine',
+  'content.schedule': 'routine',
+  'content.unpublish_ordinary': 'routine',
+  'media.delete': 'routine',
   // Critical governance, director privilege, MFA & security policy operations (5-minute window default)
   'access.allowlist.director': 'critical',
   'access.user.set_status_privileged': 'critical',
@@ -203,6 +229,9 @@ export const SENSITIVE_OPERATION_REAUTH_TIERS = {
   'governance.mode.change': 'critical',
   'security.recovery_codes.regenerate': 'critical',
   'security.session_policy.update': 'critical',
+  'content.publish_urgent': 'critical',
+  'content.publish_legal': 'critical',
+  'content.unpublish_legal': 'critical',
 } as const satisfies Record<string, ReauthTier>;
 
 export type SensitiveOperationKey = keyof typeof SENSITIVE_OPERATION_REAUTH_TIERS;
