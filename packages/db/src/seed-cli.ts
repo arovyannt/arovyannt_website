@@ -1,15 +1,19 @@
 import { createPgDatabase, createPgliteDatabase } from './client';
-import { getAdminRuntimeEnv } from './env';
+import { getAdminRuntimeEnv, resolveSeedDatabaseUrl } from './env';
 import { seedDatabase } from './seed';
 
 async function main() {
   const env = getAdminRuntimeEnv();
+  const target = resolveSeedDatabaseUrl();
   const includeSyntheticAllowlist = process.env.SEED_SYNTHETIC_DIRECTORS === 'true';
 
-  if (env.dbDriver === 'pglite') {
-    const handle = await createPgliteDatabase(env.pgliteDataDir);
+  if (target.driver === 'pglite') {
+    const handle = await createPgliteDatabase(target.pgliteDataDir);
     try {
-      const result = await seedDatabase(handle.db, { includeSyntheticAllowlist });
+      const result = await seedDatabase(handle.db, {
+        includeSyntheticAllowlist,
+        appEnv: env.expectedDbEnvMarker,
+      });
       process.stdout.write(`Seed complete (PGlite): ${JSON.stringify(result)}\n`);
     } finally {
       await handle.close();
@@ -17,15 +21,13 @@ async function main() {
     return;
   }
 
-  // Remote PostgreSQL requires DATABASE_MIGRATION_URL because runtime roles are SELECT-only
-  // on `roles`, `permissions`, and `role_permissions` (see roles-and-grants.sql).
-  if (!env.migrationUrl) {
-    throw new Error('DATABASE_MIGRATION_URL (or DATABASE_URL) is required to seed.');
-  }
-
-  const handle = await createPgDatabase(env.migrationUrl);
+  // Strictly uses DATABASE_MIGRATION_URL — never falls back to runtime DATABASE_URL.
+  const handle = await createPgDatabase(target.migrationUrl);
   try {
-    const result = await seedDatabase(handle.db, { includeSyntheticAllowlist });
+    const result = await seedDatabase(handle.db, {
+      includeSyntheticAllowlist,
+      appEnv: env.expectedDbEnvMarker,
+    });
     process.stdout.write(`Seed complete (PostgreSQL): ${JSON.stringify(result)}\n`);
   } finally {
     await handle.close();

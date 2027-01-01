@@ -8,6 +8,8 @@ import {
   Bell,
   ChevronRight,
   FileSearch,
+  FileText,
+  Image as ImageIcon,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,6 +32,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', permission: 'admin:overview:read', icon: LayoutDashboard },
+  { href: '/content', label: 'Content', permission: 'content:read', icon: FileText },
+  { href: '/media', label: 'Media Library', permission: 'media:read', icon: ImageIcon },
   { href: '/access', label: 'Access Control', permission: 'access:users:read', icon: Users },
   { href: '/governance', label: 'Governance', permission: 'governance:requests:read', icon: Scale },
   { href: '/audit', label: 'Audit Trail', permission: 'audit:events:read', icon: FileSearch },

@@ -75,6 +75,28 @@ export function resetServerEnvCache(): void {
   cachedEnv = null;
 }
 
+/**
+ * Resolves the database connection target for `seed-cli.ts` fail-closed.
+ * - Local PGlite (`DB_DRIVER=pglite`): permitted cleanly for dev/test.
+ * - Remote PostgreSQL: strictly requires `DATABASE_MIGRATION_URL`; NEVER falls back to
+ *   `DATABASE_URL` because runtime roles are SELECT-only on RBAC catalogues.
+ */
+export function resolveSeedDatabaseUrl(
+  overrides?: NodeJS.ProcessEnv,
+): { driver: 'pglite'; pgliteDataDir: string } | { driver: 'pg'; migrationUrl: string } {
+  const env = getServerEnv(overrides);
+  if (env.DB_DRIVER === 'pglite') {
+    return { driver: 'pglite', pgliteDataDir: env.PGLITE_DATA_DIR ?? '.pglite-dev' };
+  }
+  const migrationUrl = (overrides ?? process.env).DATABASE_MIGRATION_URL?.trim();
+  if (!migrationUrl) {
+    throw new Error(
+      'DATABASE_MIGRATION_URL is strictly required for remote PostgreSQL seeding. Refusing to fall back to DATABASE_URL.',
+    );
+  }
+  return { driver: 'pg', migrationUrl };
+}
+
 function isLocalhostConnectionString(url: string): boolean {
   return url.includes('localhost') || url.includes('127.0.0.1') || url.includes('sslmode=disable');
 }

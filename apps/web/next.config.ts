@@ -14,7 +14,8 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ['@arovyannt/ui', '@arovyannt/contracts', '@arovyannt/utils'],
+  transpilePackages: ['@arovyannt/ui', '@arovyannt/contracts', '@arovyannt/utils', '@arovyannt/db'],
+  serverExternalPackages: ['pg', '@electric-sql/pglite'],
   async headers() {
     return [
       {

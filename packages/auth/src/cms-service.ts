@@ -1072,7 +1072,7 @@ export async function unpublishContent(
   actor: ActorContext,
   rawInput: unknown,
   options: { envMarker?: string; sessionGuard?: SessionGuardResult } = {},
-): Promise<{ invalidationEventId: string }> {
+): Promise<{ invalidationEventId: string; cancelledScheduleCount: number }> {
   await requirePermission(db, actor, 'content:unpublish');
   const input = parseOrThrow(UnpublishContentInputSchema.safeParse(rawInput));
   const envMarker = options.envMarker ?? process.env.APP_ENV ?? 'development';
@@ -1113,6 +1113,29 @@ export async function unpublishContent(
 
     if (res.length === 0) return null;
 
+    // Owner-approved improvement (M05 Batch C §9): transactionally cancel all pending
+    // publication schedules and mark their queued jobs stale so emergency withdrawal
+    // cannot be reversed by a previously scheduled job.
+    const cancelledSchedules = await tx
+      .update(contentSchedules)
+      .set({ status: 'cancelled', updatedAtUtc: now })
+      .where(
+        and(eq(contentSchedules.contentItemId, item.id), eq(contentSchedules.status, 'pending')),
+      )
+      .returning({ id: contentSchedules.id, jobId: contentSchedules.jobId });
+
+    const cancelledJobIds: string[] = [];
+    for (const sch of cancelledSchedules) {
+      if (sch.jobId) {
+        const cancelledJobs = await tx
+          .update(backgroundJobs)
+          .set({ status: 'cancelled_stale', updatedAtUtc: now })
+          .where(and(eq(backgroundJobs.id, sch.jobId), eq(backgroundJobs.status, 'queued')))
+          .returning({ id: backgroundJobs.id });
+        if (cancelledJobs[0]) cancelledJobIds.push(cancelledJobs[0].id);
+      }
+    }
+
     await tx.insert(cacheInvalidationEvents).values({
       id: `cie_${randomUUID().replace(/-/g, '')}`,
       eventId: invalidationEventId,
@@ -1137,7 +1160,11 @@ export async function unpublishContent(
       })
       .onConflictDoNothing({ target: backgroundJobs.idempotencyKey });
 
-    return res[0];
+    return {
+      publishedVersionNumber: res[0]!.publishedVersionNumber,
+      cancelledScheduleCount: cancelledSchedules.length,
+      cancelledJobIds,
+    };
   });
 
   if (!updated) {
@@ -1157,10 +1184,16 @@ export async function unpublishContent(
     entityType: 'content_item',
     entityId: item.id,
     correlationId: actor.correlationId,
-    after: { status: 'unpublished', reason: input.reason, invalidationEventId },
+    after: {
+      status: 'unpublished',
+      reason: input.reason,
+      invalidationEventId,
+      cancelledScheduleCount: updated.cancelledScheduleCount,
+      cancelledJobIds: updated.cancelledJobIds,
+    },
   });
 
-  return { invalidationEventId };
+  return { invalidationEventId, cancelledScheduleCount: updated.cancelledScheduleCount };
 }
 
 /**
@@ -1829,4 +1862,70 @@ export async function executeScheduledPublicationJob(
   });
 
   return { status: 'succeeded' };
+}
+
+/**
+ * Cancels a pending scheduled publication and marks its queued durable job `cancelled_stale`.
+ */
+export async function cancelContentSchedule(
+  db: AppDb,
+  actor: ActorContext,
+  scheduleId: string,
+  reason = 'Cancelled by authorised operator.',
+): Promise<{ cancelledJobId: string | null }> {
+  await requirePermission(db, actor, 'content:schedule');
+  const now = new Date();
+  const [existing] = await db
+    .select()
+    .from(contentSchedules)
+    .where(eq(contentSchedules.id, scheduleId))
+    .limit(1);
+  if (!existing) {
+    throw new AppError({
+      code: 'NOT_FOUND',
+      message: 'Scheduled publication not found.',
+      statusCode: 404,
+    });
+  }
+
+  const cancelledJobId = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(contentSchedules)
+      .set({ status: 'cancelled', updatedAtUtc: now })
+      .where(and(eq(contentSchedules.id, scheduleId), eq(contentSchedules.status, 'pending')))
+      .returning({ jobId: contentSchedules.jobId });
+    if (updated.length === 0) return undefined;
+
+    const jobId = updated[0]!.jobId;
+    if (jobId) {
+      await tx
+        .update(backgroundJobs)
+        .set({ status: 'cancelled_stale', updatedAtUtc: now })
+        .where(and(eq(backgroundJobs.id, jobId), eq(backgroundJobs.status, 'queued')));
+      return jobId;
+    }
+    return null;
+  });
+
+  if (cancelledJobId === undefined) {
+    throw new AppError({
+      code: 'CONFLICT',
+      message: 'Only pending schedules can be cancelled.',
+      statusCode: 409,
+    });
+  }
+
+  await recordAuditEvent(db, {
+    actorId: actor.userId,
+    actorRole: actor.role,
+    category: 'content',
+    action: 'content.schedule_cancelled',
+    outcome: 'success',
+    entityType: 'content_schedule',
+    entityId: scheduleId,
+    correlationId: actor.correlationId,
+    after: { contentItemId: existing.contentItemId, reason, cancelledJobId },
+  });
+
+  return { cancelledJobId };
 }

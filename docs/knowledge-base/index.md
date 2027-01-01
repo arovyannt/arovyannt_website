@@ -37,6 +37,7 @@ keywords:
 | [notifications.md](./notifications.md)                 | Notifications         | Implemented | In-app inbox, governance lifecycle badges, simulated local email delivery, and future Telegram  |
 | [glossary.md](./glossary.md)                           | Reference             | Implemented | Definitions of business, governance, and security terminology                                   |
 | [troubleshooting.md](./troubleshooting.md)             | Support               | Implemented | Safe resolution guidance for sign-in, MFA, invite, governance, HTTP `307`, and `INVALID_ORIGIN` |
+| [cms-and-media.md](./cms-and-media.md)                 | CMS & Media           | Implemented | Content inventory, MIT Tiptap no-italic editor, approvals, scheduling, Media Library, reader    |
 | [future-capabilities.md](./future-capabilities.md)     | Roadmap               | Planned     | Upcoming modules not yet active in the current build                                            |
 
 ## Administrator & Governance Guidance

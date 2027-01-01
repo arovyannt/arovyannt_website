@@ -139,6 +139,53 @@ async function main() {
       fs.writeFileSync(process.env.E2E_TOTP_SECRET_FILE, secretBase32, { mode: 0o600 });
     }
 
+    // Optional synthetic Content Manager for M05 CMS E2E verification.
+    if (process.env.E2E_CONTENT_TOTP_SECRET_FILE) {
+      const cmEmail = 'content-1@test.arovyannt.invalid';
+      const [existingCm] = await handle.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, cmEmail))
+        .limit(1);
+      let cmUserId = existingCm?.id;
+      if (!cmUserId) {
+        cmUserId = 'usr_synth_e2e_content_1';
+        await handle.db
+          .insert(emailAllowlist)
+          .values({
+            id: 'alw_synth_e2e_content_1',
+            email: cmEmail,
+            status: 'allowed',
+            roleKey: 'content_manager',
+            note: 'E2E synthetic content manager',
+          })
+          .onConflictDoNothing();
+        await handle.db.insert(users).values({
+          id: cmUserId,
+          name: 'Synthetic Content Manager',
+          email: cmEmail,
+          emailVerified: true,
+          status: 'active',
+          twoFactorEnabled: false,
+        });
+        await handle.db.insert(accounts).values({
+          id: 'acc_synth_e2e_content_1',
+          accountId: cmUserId,
+          providerId: 'credential',
+          userId: cmUserId,
+          password: await hashPassword(testPass),
+        });
+        await handle.db
+          .insert(userRoles)
+          .values({ userId: cmUserId, roleKey: 'content_manager' })
+          .onConflictDoNothing();
+      }
+      const { secretBase32 } = await beginTotpEnrollment(handle.db, cmUserId, cmEmail);
+      const code = computeTotpAtStep(secretBase32, Math.floor(Date.now() / 30_000));
+      await finalizeTotpEnrollment(handle.db, cmUserId, 'ses_e2e_bootstrap_cm', code);
+      fs.writeFileSync(process.env.E2E_CONTENT_TOTP_SECRET_FILE, secretBase32, { mode: 0o600 });
+    }
+
     process.stdout.write('E2E synthetic PGlite database initialized cleanly.\n');
   } finally {
     await handle.close();
