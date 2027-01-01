@@ -7,7 +7,7 @@ Authoritative Drizzle schema lives under `packages/db/src/schema/`. Version-cont
 - **M05 Batch B1 published-only SQL views & marker function (+2 views):** `packages/db/drizzle/0003_m05_public_views.sql`
 
 > [!NOTE]
-> Live Neon `development`, `preview`, and `production` branches remain **untouched** by Batch B1. Application to Neon `development`/`preview` requires separate owner authorization after reviewing Batch B1 migration evidence.
+> **Live database status (1 Jan 2027):** Migrations `0002_stiff_the_phantom.sql` + `0003_m05_public_views.sql`, hardened `roles-and-grants.sql`, and SQL-created `arovyannt_public_reader_dev` (`public-reader-grants.sql`) have been applied and security-validated against **Neon `development` (PostgreSQL 18.7)**. Neon **`preview`** and **`production`** remain **untouched** pending separate owner authorization.
 
 ## Table Groups
 

@@ -51,5 +51,5 @@ This page tracks planned or pending items so console users and future retrieval 
 
 ## Owner Decisions & Deferred Register
 
-- **M05 Batch A decisions (`D-36`–`D-47`):** **Formally approved** (31 Dec 2026; architecture approved — **functional implementation still pending**; Batch B1 database foundations hardened locally on 1 Jan 2027, live Neon migration not yet authorized).
+- **M05 Batch A decisions (`D-36`–`D-47`):** **Formally approved** (31 Dec 2026; architecture approved — **functional implementation still pending**; Batch B1 database foundations applied and security-validated on Neon `development` on 1 Jan 2027; `preview`/`production` remain untouched).
 - **Carried-forward M04 deferred follow-up register (`docs/decisions/PENDING_DECISIONS.md`):** director MFA-loss & quorum deadlock recovery procedures, optional exceptional administrative cancellation policy, optional live session-policy JSON update, Vercel Hobby commercial-use eligibility & Admin Preview protection (`D-32`/`D-34`), pre-launch repository `Private` conversion (`D-32`), `drizzle-kit` moderate dev-only advisories, Gmail Spam placement, Firefox macOS crash, real-device `E11`, manual screen-reader pass, and `D-28` SC 2.2.2 exception (M11). Deferral is **not** risk acceptance or waiver.
