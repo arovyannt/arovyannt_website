@@ -15,7 +15,7 @@ These rules apply across the entire `arovyannt_website` repository. Always read
   - Public body, navigation, buttons, forms, labels, captions: **Manrope** (`packages/ui/fonts/manrope/Manrope-VariableFont_wght.ttf`, axis `200–800`, normal only — **no** synthetic italic).
   - Admin application (all UI & headings): **Manrope** exclusively.
   - Logo / wordmark: Supplied original artwork only (including prominent footer branding via `Arovyannt_NameOnly_transparent.png` or its optimized derivative); never recreate the wordmark in Philosopher, Manrope, SVG text, or any other typeface; never redraw the custom V–Y connection or independently recolour the artwork.
-- Colour palette (locked, **existing brand colours only — NO unapproved colour derivatives**):
+- Colour palette (locked, **existing brand colours only — NO unapproved colour derivatives**; controlled semantic-status-only exception **`D-43` / `P-M05-08`** approved exclusively for Green/Amber/Red/Blue/Grey status badges with explicit icons, text labels, and verified WCAG 2.2 AA contrast in both themes — no unrelated brand palette changes):
   - Pine `#0B2E1E`, Pine Hover `#14452F`, Sage `#4E7A5B`, Mint `#8FE388`, Gold `#C9A961`, Alabaster `#F6F5F0`, Tint `#ECEAE2`, White `#FFFFFF`, Secondary Text `#3D5247`, Muted Text `#6B7D73`, Subtle Border `rgba(11, 46, 30, 0.12)`, Gold Border `rgba(201, 169, 97, 0.45)`.
   - Preserve Master Hero V4-specific colour overrides (`#F6F7EF`, `#C9A649`, `#88E788`, `#3B7A57`) strictly scoped to Hero V4 (Decision E4).
   - Use WCAG 2.2 AA-compliant combinations of the approved palette (do not place `#C9A961` text on light surfaces or `#6B7D73` for normal text).

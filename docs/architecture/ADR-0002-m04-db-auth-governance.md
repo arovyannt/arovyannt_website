@@ -32,8 +32,9 @@ Milestone 04 establishes the durable PostgreSQL persistence layer, authenticatio
    - Append-only hash-chained `audit_events` with automatic secret/PII redaction (`@arovyannt/utils`) and >4 KB snapshot offload into `audit_revisions`. `UPDATE`, `DELETE`, and `TRUNCATE` revoked for `arovyannt_runtime`.
    - Transactional outbox (`notification_events`, `notification_recipients`, `notification_attempts`) with deduplication, retry tracking, `LocalTestEmailProvider` + native `fetch` `ResendEmailProvider`, and strict Telegram PII rejection (`telegram_stub` deferred to M12).
 
-5. **Public Site Decoupling**:
-   - `apps/web/package.json` remains untouched with zero database or authentication dependencies or secret requirements.
+5. **Public Site Decoupling (Amended by M05 `D-40` / `P-M05-05`):**
+   - During M04, `apps/web/package.json` carried zero database or authentication dependencies.
+   - **Owner-approved amendment (`D-40`, 31 Dec 2026):** For M05 public CMS delivery, `apps/web` is authorized to connect via a **dedicated least-privilege PostgreSQL reader role (`arovyannt_public_reader`)** restricted strictly to `public_published_content_v` and `public_published_media_v` (plus read-only `get_db_env_marker()` for fail-closed environment verification) — zero access to auth, sessions, drafts, legal archives, vendor subscriptions, or newsletter subscribers, and zero runtime dependency on `apps/admin` availability.
 
 ## Consequences & Trade-Offs
 
