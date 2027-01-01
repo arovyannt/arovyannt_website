@@ -427,6 +427,111 @@ export function validateRevalidateTargetUrl(rawUrl: string | undefined, appEnv: 
   return parsed;
 }
 
+const RESERVED_TRANSPORT_HEADER_NAMES = new Set([
+  'host',
+  'content-type',
+  'content-length',
+  'content-encoding',
+  'content-language',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'te',
+  'trailer',
+  'proxy-connection',
+  'proxy-authenticate',
+  'origin',
+  'referer',
+  'cookie',
+  'set-cookie',
+  'user-agent',
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  'x-http-method-override',
+  'x-method-override',
+  'x-original-url',
+  'x-rewrite-url',
+  'cache-control',
+  'pragma',
+  'if-match',
+  'if-none-match',
+  'if-modified-since',
+  'range',
+  'location',
+  INTERNAL_HEADER_TIMESTAMP,
+  INTERNAL_HEADER_NONCE,
+  INTERNAL_HEADER_SIGNATURE,
+]);
+
+const RFC7230_HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const PRINTABLE_HEADER_VALUE_RE = /^[\x21-\x7E ]+$/;
+
+/**
+ * Validates optional generic server-side transport authentication header (`D-33`, Option A).
+ * - Both absent/empty -> `null` (HMAC-only behavior).
+ * - Only one configured -> fails closed (`503`).
+ * - Rejects reserved, routing, hop-by-hop, and `x-arovyannt-*` HMAC header overrides.
+ * - Never prints or echoes the configured header value.
+ */
+export function validateRevalidateTransportHeader(
+  rawName: string | undefined,
+  rawValue: string | undefined,
+): { name: string; value: string } | null {
+  if ((rawName && /[\r\n\0]/.test(rawName)) || (rawValue && /[\r\n\0]/.test(rawValue))) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'Revalidate transport authentication header contains invalid control characters.',
+      statusCode: 503,
+    });
+  }
+  const name = rawName?.trim() ?? '';
+  const value = rawValue?.trim() ?? '';
+  if (!name && !value) return null;
+  if (!name || !value) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message:
+        'REVALIDATE_TRANSPORT_HEADER_NAME and REVALIDATE_TRANSPORT_HEADER_VALUE must both be set when using transport authentication.',
+      statusCode: 503,
+    });
+  }
+  if (!RFC7230_HEADER_NAME_RE.test(name)) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'REVALIDATE_TRANSPORT_HEADER_NAME contains invalid HTTP header characters.',
+      statusCode: 503,
+    });
+  }
+  const normalizedName = name.toLowerCase();
+  if (
+    RESERVED_TRANSPORT_HEADER_NAMES.has(normalizedName) ||
+    normalizedName.startsWith('x-arovyannt-')
+  ) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message:
+        'REVALIDATE_TRANSPORT_HEADER_NAME cannot override reserved, routing, or HMAC headers.',
+      statusCode: 503,
+    });
+  }
+  if (value.length < 16 || value.length > 512 || !PRINTABLE_HEADER_VALUE_RE.test(value)) {
+    throw new AppError({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message:
+        'REVALIDATE_TRANSPORT_HEADER_VALUE is invalid or outside allowed length (16–512 ASCII chars).',
+      statusCode: 503,
+    });
+  }
+  return { name: normalizedName, value };
+}
+
 /**
  * Durable `cache.invalidate_public` job handler (`D-33`, `D-42`, `04-S07`).
  * Signs `{ eventId, contentItemId, revisionVersion, tags, expireZero }` with HMAC-SHA256
@@ -439,6 +544,8 @@ export async function executeCacheInvalidationJob(
     targetUrl: string | undefined;
     secret: string | undefined;
     appEnv: string;
+    transportHeaderName?: string;
+    transportHeaderValue?: string;
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
@@ -453,6 +560,10 @@ export async function executeCacheInvalidationJob(
   }
   const expireZero = Boolean(job.payloadJson.expireZero);
   const target = validateRevalidateTargetUrl(options.targetUrl, options.appEnv);
+  const transportHeader = validateRevalidateTransportHeader(
+    options.transportHeaderName,
+    options.transportHeaderValue,
+  );
   if (!options.secret || options.secret.length < 32) {
     throw new AppError({
       code: 'DEPENDENCY_UNAVAILABLE',
@@ -484,18 +595,37 @@ export async function executeCacheInvalidationJob(
         ? AbortSignal.any([options.signal, timeoutSignal])
         : timeoutSignal;
 
-      const res = await doFetch(target.toString(), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          [INTERNAL_HEADER_TIMESTAMP]: String(timestampSec),
-          [INTERNAL_HEADER_NONCE]: nonce,
-          [INTERNAL_HEADER_SIGNATURE]: signature,
-        },
-        body: rawBody,
-        redirect: 'error',
-        signal: combinedSignal,
-      });
+      const requestHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        [INTERNAL_HEADER_TIMESTAMP]: String(timestampSec),
+        [INTERNAL_HEADER_NONCE]: nonce,
+        [INTERNAL_HEADER_SIGNATURE]: signature,
+      };
+      // Attach optional generic transport auth strictly to the exact validated destination URL.
+      if (transportHeader) {
+        requestHeaders[transportHeader.name] = transportHeader.value;
+      }
+
+      let res: Response;
+      try {
+        res = await doFetch(target.toString(), {
+          method: 'POST',
+          headers: requestHeaders,
+          body: rawBody,
+          redirect: 'error',
+          signal: combinedSignal,
+        });
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : 'network error';
+        const safeMsg = transportHeader
+          ? rawMsg.split(transportHeader.value).join('[REDACTED]')
+          : rawMsg;
+        throw new AppError({
+          code: 'DEPENDENCY_UNAVAILABLE',
+          message: `Public Web revalidate transport failed: ${safeMsg.slice(0, 180)}`,
+          statusCode: 502,
+        });
+      }
 
       if (!res.ok) {
         throw new AppError({

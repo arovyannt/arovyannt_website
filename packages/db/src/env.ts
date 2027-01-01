@@ -22,6 +22,8 @@ const ServerEnvSchema = z.object({
   INTERNAL_JOB_SECRET: z.string().optional(),
   REVALIDATE_SECRET: z.string().optional(),
   PUBLIC_WEB_REVALIDATE_URL: z.string().url().optional(),
+  REVALIDATE_TRANSPORT_HEADER_NAME: z.string().optional(),
+  REVALIDATE_TRANSPORT_HEADER_VALUE: z.string().optional(),
   MEDIA_STORAGE_DRIVER: z.enum(['memory', 'r2', 's3']).optional(),
   MEDIA_S3_BUCKET: z.string().optional(),
   MEDIA_S3_ENDPOINT: z.string().url().optional(),

@@ -24,10 +24,74 @@ import {
 const globalForPublicReader = globalThis as typeof globalThis & {
   __arovyanntPublicReader?: PublicReaderHandle;
   __arovyanntPublicReaderVerifiedFor?: string;
+  __arovyanntPublicHealthCache?: { status: 'ok' | 'down'; checkedAtMs: number; key: string };
 };
+
+const PUBLIC_HEALTH_CACHE_TTL_MS = 60_000;
 
 export function isPublicContentConfigured(): boolean {
   return Boolean(process.env.CMS_READER_DATABASE_URL?.trim());
+}
+
+/**
+ * Lightweight environment-aware health probe for `apps/web` (`/api/health`).
+ * - Returns `'not_configured'` immediately when `CMS_READER_DATABASE_URL` is absent (zero DB calls).
+ * - Reuses the singleton reader pool and briefly caches results (`60s`) so frequent uptime probes
+ *   avoid redundant queries and unnecessary scale-to-zero compute wake-ups.
+ * - Enforces a bounded timeout (`3s` default) and never exposes DB URLs, markers, or raw errors.
+ */
+export async function checkPublicReaderReadiness(
+  options: { timeoutMs?: number; bypassCache?: boolean } = {},
+): Promise<'ok' | 'not_configured' | 'down'> {
+  if (!isPublicContentConfigured()) return 'not_configured';
+
+  const appEnv = process.env.APP_ENV ?? 'development';
+  const expectedMarker = process.env.EXPECTED_DB_ENV_MARKER ?? appEnv;
+  const cacheKey = `${appEnv}:${expectedMarker}`;
+  const now = Date.now();
+  const cached = globalForPublicReader.__arovyanntPublicHealthCache;
+  if (
+    !options.bypassCache &&
+    cached &&
+    cached.key === cacheKey &&
+    now - cached.checkedAtMs < PUBLIC_HEALTH_CACHE_TTL_MS
+  ) {
+    return cached.status;
+  }
+
+  const timeoutMs = Math.min(5_000, Math.max(500, options.timeoutMs ?? 3_000));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (!globalForPublicReader.__arovyanntPublicReader) {
+      globalForPublicReader.__arovyanntPublicReader = createPublicReaderDb(
+        process.env.CMS_READER_DATABASE_URL,
+        { appEnv, connectionTimeoutMs: 3_000, queryTimeoutMs: 3_000 },
+      );
+    }
+    const reader = globalForPublicReader.__arovyanntPublicReader;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('health_timeout')), timeoutMs);
+    });
+    await Promise.race([
+      assertPublicReaderEnvironmentMatch(reader, expectedMarker),
+      timeoutPromise,
+    ]);
+    globalForPublicReader.__arovyanntPublicHealthCache = {
+      status: 'ok',
+      checkedAtMs: now,
+      key: cacheKey,
+    };
+    return 'ok';
+  } catch {
+    globalForPublicReader.__arovyanntPublicHealthCache = {
+      status: 'down',
+      checkedAtMs: now,
+      key: cacheKey,
+    };
+    return 'down';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function getVerifiedReader(): Promise<PublicReaderHandle> {

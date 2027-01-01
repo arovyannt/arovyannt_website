@@ -685,6 +685,18 @@ export async function createPresignedMediaUpload(
 }
 
 /**
+ * Strips internal claim-ownership tokens (`FINALIZING:<token>`) before surfacing
+ * `media_assets.last_error_code` in any UI, API response, or future Batch E reconciliation view.
+ */
+export function sanitizeMediaErrorCode(code: string | null | undefined): string | null {
+  if (!code) return null;
+  const trimmed = code.trim();
+  if (!trimmed) return null;
+  if (trimmed.toUpperCase().startsWith('FINALIZING')) return 'FINALIZING';
+  return trimmed.slice(0, 64);
+}
+
+/**
  * Phase 2 of two-phase staged upload: verifies actual stored size, signature, MIME,
  * optimizes image via Sharp, deduplicates per environment, and cleans staging object.
  */

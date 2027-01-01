@@ -91,6 +91,8 @@ export async function POST(req: Request) {
             targetUrl: serverEnv.PUBLIC_WEB_REVALIDATE_URL,
             secret: serverEnv.REVALIDATE_SECRET,
             appEnv: runtimeEnv.appEnv,
+            transportHeaderName: serverEnv.REVALIDATE_TRANSPORT_HEADER_NAME,
+            transportHeaderValue: serverEnv.REVALIDATE_TRANSPORT_HEADER_VALUE,
             signal,
           }),
       },

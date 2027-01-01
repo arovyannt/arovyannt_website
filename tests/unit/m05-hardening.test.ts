@@ -5,7 +5,11 @@ import {
   formatOptimizationPercent,
 } from '../../apps/admin/src/lib/media-savings';
 import { sanitizeWorkflowReturnPath } from '../../apps/admin/src/lib/admin-context';
-import { validateRevalidateTargetUrl } from '@arovyannt/auth';
+import {
+  sanitizeMediaErrorCode,
+  validateRevalidateTargetUrl,
+  validateRevalidateTransportHeader,
+} from '@arovyannt/auth';
 
 describe('M05 Batch C Final Hardening — Savings indicator & OAuth continuation allowlist', () => {
   it('computes accurate image savings and hides misleading PDF/zero/negative/legacy values', () => {
@@ -91,6 +95,74 @@ describe('M05 Batch C Final Hardening — Savings indicator & OAuth continuation
       ),
     ).toThrow(/credentials/i);
     expect(() => validateRevalidateTargetUrl(undefined, 'preview')).toThrow(/not configured/i);
+  });
+
+  it('validates generic transport auth headers and blocks partial, malformed, or reserved overrides', () => {
+    expect(validateRevalidateTransportHeader(undefined, undefined)).toBeNull();
+    expect(validateRevalidateTransportHeader('', '   ')).toBeNull();
+    expect(validateRevalidateTransportHeader('X-Vercel-Protection-Bypass', 'a'.repeat(32))).toEqual(
+      { name: 'x-vercel-protection-bypass', value: 'a'.repeat(32) },
+    );
+    expect(validateRevalidateTransportHeader('X-Gateway-Token', 'tok_' + 'b'.repeat(24))).toEqual({
+      name: 'x-gateway-token',
+      value: 'tok_' + 'b'.repeat(24),
+    });
+
+    // Partial configuration fails closed
+    expect(() => validateRevalidateTransportHeader('X-Gateway-Token', '')).toThrow(/both be set/i);
+    expect(() => validateRevalidateTransportHeader(undefined, 'a'.repeat(32))).toThrow(
+      /both be set/i,
+    );
+
+    // Invalid header names / values
+    expect(() => validateRevalidateTransportHeader('Bad Header:Name', 'a'.repeat(32))).toThrow(
+      /invalid HTTP header/i,
+    );
+    expect(() => validateRevalidateTransportHeader('X-Test-Key', 'short')).toThrow(/length/i);
+    expect(() => validateRevalidateTransportHeader('X-Test-Key', 'a'.repeat(20) + '\r\n')).toThrow(
+      /both be set|invalid/i,
+    );
+
+    // Never echo secret value in validation error messages
+    const secretVal = 'SECRET_LEAK_CANARY_' + 'z'.repeat(20);
+    expect(() => validateRevalidateTransportHeader('Host', secretVal)).toThrow(/cannot override/i);
+    try {
+      validateRevalidateTransportHeader('X-Arovyannt-Signature', secretVal);
+      expect.unreachable('Should have thrown');
+    } catch (err) {
+      expect(String(err)).not.toContain(secretVal);
+    }
+
+    // Comprehensive reserved, routing, hop-by-hop & HMAC override block
+    for (const forbidden of [
+      'host',
+      'content-type',
+      'content-length',
+      'transfer-encoding',
+      'connection',
+      'origin',
+      'cookie',
+      'forwarded',
+      'x-forwarded-for',
+      'x-forwarded-host',
+      'x-arovyannt-signature',
+      'x-arovyannt-timestamp',
+      'x-arovyannt-nonce',
+      'x-arovyannt-internal',
+    ]) {
+      expect(() => validateRevalidateTransportHeader(forbidden, 'v'.repeat(32))).toThrow(
+        /cannot override/i,
+      );
+    }
+  });
+
+  it('masks internal FINALIZING claim-ownership tokens before UI or API exposure', () => {
+    expect(sanitizeMediaErrorCode('FINALIZING:0123456789abcdef01234567')).toBe('FINALIZING');
+    expect(sanitizeMediaErrorCode('FINALIZING')).toBe('FINALIZING');
+    expect(sanitizeMediaErrorCode('finalizing:secret')).toBe('FINALIZING');
+    expect(sanitizeMediaErrorCode('SIGNATURE_MISMATCH')).toBe('SIGNATURE_MISMATCH');
+    expect(sanitizeMediaErrorCode(null)).toBeNull();
+    expect(sanitizeMediaErrorCode('   ')).toBeNull();
   });
 
   it('strictly allowlists internal workflow continuation paths and blocks open redirects', () => {

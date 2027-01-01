@@ -319,6 +319,107 @@ describe('M05 Batch C — Withdrawal schedule cancellation, CMS queries & audit 
       expect(verifiedBodies[0]?.contentItemId).toBe(draft.contentItemId);
       expect(Array.isArray(verifiedBodies[0]?.tags)).toBe(true);
 
+      // 3. Generic transport header attached strictly alongside HMAC with redirect:'error',
+      //    and transport secret is redacted if fetch throws an error containing it!
+      const [invJob2] = await db
+        .select()
+        .from(backgroundJobs)
+        .where(eq(backgroundJobs.jobType, 'cache.invalidate_public'))
+        .orderBy(asc(backgroundJobs.createdAtUtc))
+        .limit(2);
+      const transportTarget = invJob2 ?? invJob!;
+      const transportSecret = 'TRANSPORT_SECRET_CANARY_9876543210';
+      await db
+        .update(schema.cacheInvalidationEvents)
+        .set({ status: 'pending' })
+        .where(
+          eq(
+            schema.cacheInvalidationEvents.eventId,
+            String((transportTarget.payloadJson as Record<string, unknown>).invalidationEventId),
+          ),
+        );
+      let sawTransportHeader = false;
+      let sawRedirectError = false;
+      const tOutcome = await executeCacheInvalidationJob(
+        db,
+        {
+          id: transportTarget.id,
+          idempotencyKey: transportTarget.idempotencyKey,
+          jobType: 'cache.invalidate_public',
+          envMarker: 'test',
+          payloadJson: transportTarget.payloadJson as Record<string, unknown>,
+          attemptCount: 1,
+          maxAttempts: 5,
+          scheduleVersion: 1,
+          lockedBy: 'test-worker',
+        },
+        {
+          targetUrl: 'https://preview-target.example/api/internal/revalidate',
+          secret: testSecret,
+          appEnv: 'preview',
+          transportHeaderName: 'X-Custom-Transport-Auth',
+          transportHeaderValue: transportSecret,
+          fetchImpl: async (_input, init) => {
+            const headers = init?.headers as Record<string, string>;
+            sawTransportHeader = headers['x-custom-transport-auth'] === transportSecret;
+            sawRedirectError = init?.redirect === 'error';
+            verifyInternalRequestSignature({
+              secret: testSecret,
+              signature: headers['x-arovyannt-signature'],
+              timestampHeader: headers['x-arovyannt-timestamp'],
+              nonce: headers['x-arovyannt-nonce'],
+              rawBody: String(init?.body ?? ''),
+            });
+            return new Response(JSON.stringify({ status: 'revalidated' }), { status: 200 });
+          },
+        },
+      );
+      expect(tOutcome.status).toBe('succeeded');
+      expect(sawTransportHeader).toBe(true);
+      expect(sawRedirectError).toBe(true);
+
+      // Network error echoing secret -> redacted before escaping
+      await db
+        .update(schema.cacheInvalidationEvents)
+        .set({ status: 'pending' })
+        .where(
+          eq(
+            schema.cacheInvalidationEvents.eventId,
+            String((transportTarget.payloadJson as Record<string, unknown>).invalidationEventId),
+          ),
+        );
+      try {
+        await executeCacheInvalidationJob(
+          db,
+          {
+            id: transportTarget.id,
+            idempotencyKey: transportTarget.idempotencyKey,
+            jobType: 'cache.invalidate_public',
+            envMarker: 'test',
+            payloadJson: transportTarget.payloadJson as Record<string, unknown>,
+            attemptCount: 2,
+            maxAttempts: 5,
+            scheduleVersion: 1,
+            lockedBy: 'test-worker',
+          },
+          {
+            targetUrl: 'https://preview-target.example/api/internal/revalidate',
+            secret: testSecret,
+            appEnv: 'preview',
+            transportHeaderName: 'X-Custom-Transport-Auth',
+            transportHeaderValue: transportSecret,
+            fetchImpl: async () => {
+              throw new Error(`redirect blocked with header ${transportSecret}`);
+            },
+          },
+        );
+        expect.unreachable('Should have thrown redacted error');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        expect(msg).not.toContain(transportSecret);
+        expect(msg).toContain('[REDACTED]');
+      }
+
       // Verify complete audit hash-chain linearity across the entire CMS workflow
       const rows = await db
         .select()

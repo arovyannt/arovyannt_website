@@ -59,7 +59,7 @@ function isLocalhostConnectionString(url: string): boolean {
 
 export function createPublicReaderDb(
   connectionString: string | undefined,
-  options: { appEnv?: string } = {},
+  options: { appEnv?: string; connectionTimeoutMs?: number; queryTimeoutMs?: number } = {},
 ): PublicReaderHandle {
   if (!connectionString || connectionString.trim().length === 0) {
     throw new Error(
@@ -76,11 +76,14 @@ export function createPublicReaderDb(
     );
   }
 
+  const connTimeoutMs = Math.min(10_000, Math.max(1_000, options.connectionTimeoutMs ?? 5_000));
+  const queryTimeoutMs = Math.min(10_000, Math.max(1_000, options.queryTimeoutMs ?? 5_000));
   const pool = new Pool({
     connectionString,
     max: 5,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: connTimeoutMs,
+    query_timeout: queryTimeoutMs,
     ssl: isLocalhostConnectionString(connectionString) ? undefined : { rejectUnauthorized: true },
   });
 

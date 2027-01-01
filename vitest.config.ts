@@ -24,6 +24,10 @@ export default defineConfig({
       '@arovyannt/db/env': path.resolve(import.meta.dirname, 'packages/db/src/env.ts'),
       '@arovyannt/db/client': path.resolve(import.meta.dirname, 'packages/db/src/client.ts'),
       '@arovyannt/db/seed': path.resolve(import.meta.dirname, 'packages/db/src/seed.ts'),
+      '@arovyannt/db/public-reader': path.resolve(
+        import.meta.dirname,
+        'packages/db/src/public-reader.ts',
+      ),
       '@arovyannt/db': path.resolve(import.meta.dirname, 'packages/db/src/index.ts'),
       '@arovyannt/auth/crypto': path.resolve(import.meta.dirname, 'packages/auth/src/crypto.ts'),
       '@arovyannt/auth/rbac': path.resolve(import.meta.dirname, 'packages/auth/src/rbac.ts'),
