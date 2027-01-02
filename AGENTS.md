@@ -87,3 +87,14 @@ Every subsequent milestone must maintain **two distinct, continuously evolving k
   7. Suggested conventional commit message.
   8. Exact Git staging, commit and push commands.
 - Maintain persistent docs and traceability regardless of report length. **STOP** and wait for Shashank Gupta's explicit approval before committing, pushing, merging, deploying, or advancing to the next milestone.
+
+## 6. AI-Assisted Elapsed-Time Estimation Standard
+
+When estimating milestone, batch, or task duration, report **elapsed wall-clock ranges** broken down into four distinct components rather than legacy human-hour totals:
+
+1. **Execution time** — direct agent implementation, refactoring, schema/migration authoring, and documentation edits.
+2. **Automated verification** — format, lint, typecheck, unit/integration/E2E suites, isolated builds, and secret/KB scans.
+3. **External dependencies** — third-party APIs, live database migrations/cold starts, CI/preview deployments, DNS/email propagation, or provider console steps.
+4. **Owner-review buffers** — explicit human inspection, decision checkpoints, manual acceptance walkthroughs, and commit/push/merge approvals.
+
+Always compare actual measured elapsed time against the target in milestone/batch completion reports, citing genuine technical blockers when exceeded.

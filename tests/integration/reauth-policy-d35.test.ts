@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import {
   beginTotpEnrollment,
@@ -38,21 +38,8 @@ import { hashPassword } from 'better-auth/crypto';
 
 async function createMigratedDb() {
   const handle = await createPgliteDatabase();
-  const migDir = path.resolve(process.cwd(), 'packages/db/drizzle');
-  const files = fs
-    .readdirSync(migDir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  for (const file of files) {
-    const raw = fs.readFileSync(path.join(migDir, file), 'utf8');
-    const statements = raw
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    for (const stmt of statements) {
-      await handle.db.execute(sql.raw(stmt));
-    }
-  }
+  const migrationsFolder = path.resolve(process.cwd(), 'packages/db/drizzle');
+  await migrate(handle.db as unknown as Parameters<typeof migrate>[0], { migrationsFolder });
   await seedDatabase(handle.db, { appEnv: 'test', includeSyntheticAllowlist: true });
   return handle;
 }

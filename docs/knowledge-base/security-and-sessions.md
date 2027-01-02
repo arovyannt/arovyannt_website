@@ -7,7 +7,6 @@ audience:
   - viewer
   - content_manager
   - director
-  - administrator
   - super_administrator
 visibility: general
 requiredPermissions:

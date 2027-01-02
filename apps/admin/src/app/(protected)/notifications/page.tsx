@@ -24,7 +24,7 @@ export default async function NotificationsPage() {
 
   // Least-privilege delivery log scoping:
   // - Global log: `notifications:manage` + `audit:events:export` (Super Administrator only).
-  // - Invitation + own attempts: `notifications:manage` + `access:invitations:manage` (Administrator).
+  // - Invitation + own attempts: `notifications:manage` + `access:invitations:manage`.
   // - Personal attempts only: `notifications:manage` without global/invite scope (Director).
   const deliveryScope = canViewGlobalDeliveryLog
     ? 'global'

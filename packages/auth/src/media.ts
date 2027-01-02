@@ -939,8 +939,7 @@ export async function deleteMediaAssetSafely(
   }
 
   const actorRoles = await getUserRoles(db, actor.userId);
-  const canDeleteAny =
-    actorRoles.includes('super_administrator') || actorRoles.includes('administrator');
+  const canDeleteAny = actorRoles.includes('super_administrator');
   if (!canDeleteAny && asset.uploadedByUserId !== actor.userId) {
     await recordAuditEvent(db, {
       actorId: actor.userId,

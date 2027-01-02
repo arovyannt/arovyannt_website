@@ -82,8 +82,8 @@ async function setupDb() {
     {
       id: 'u_adm',
       email: 'adm@test.arovyannt.invalid',
-      name: 'Admin One',
-      role: 'administrator' as const,
+      name: 'Super Admin One',
+      role: 'super_administrator' as const,
     },
   ]) {
     const role = u.role ?? ('content_manager' as const);
@@ -107,7 +107,7 @@ async function setupDb() {
   const adm: ActorContext = {
     userId: 'u_adm',
     email: 'adm@test.arovyannt.invalid',
-    role: 'administrator',
+    role: 'super_administrator',
   };
   return { client, db, cm1, cm2, adm };
 }

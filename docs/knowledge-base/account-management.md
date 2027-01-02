@@ -4,7 +4,6 @@ title: Account Management, Allowlist, Invitations, and Bootstrap
 summary: Documents email allowlisting, allowlist-derived invitations, atomic reissue, suspension, role reassignment, and the one-time initial administrator bootstrap CLI.
 module: access-control
 audience:
-  - administrator
   - super_administrator
   - director
 visibility: restricted_admin_guidance
@@ -34,7 +33,7 @@ keywords:
 
 # Account Management
 
-Access Control separates **reading** records from **modifying** records. Directors and Administrators see read-only tables unless granted specific mutation permissions (for example, Administrators can issue and revoke invitations by default, while suspension and role reassignment require `access:users:suspend` and `access:roles:manage`).
+Access Control separates **reading** records from **modifying** records. Directors see read-only tables unless granted specific mutation permissions (suspension and role reassignment require `access:users:suspend` and `access:roles:manage`; invitation issuance and revocation require `access:invitations:manage`).
 
 ## Account Readiness States
 

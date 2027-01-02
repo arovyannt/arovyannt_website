@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import {
   cancelApprovalRequest,
   createApprovalRequest,
@@ -33,20 +33,8 @@ import {
 
 async function setupDb(): Promise<{ db: AppDb; close: () => Promise<void> }> {
   const handle = await createPgliteDatabase();
-  const dir = path.resolve(process.cwd(), 'packages/db/drizzle');
-  const files = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  for (const file of files) {
-    const content = fs.readFileSync(path.join(dir, file), 'utf8');
-    for (const stmt of content
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      await handle.db.execute(sql.raw(stmt));
-    }
-  }
+  const migrationsFolder = path.resolve(process.cwd(), 'packages/db/drizzle');
+  await migrate(handle.db as unknown as Parameters<typeof migrate>[0], { migrationsFolder });
   await seedDatabase(handle.db, { includeSyntheticAllowlist: true });
   return { db: handle.db, close: handle.close };
 }

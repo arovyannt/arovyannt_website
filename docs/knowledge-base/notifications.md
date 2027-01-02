@@ -7,7 +7,6 @@ audience:
   - viewer
   - content_manager
   - director
-  - administrator
   - super_administrator
 visibility: general
 requiredPermissions:
@@ -41,7 +40,7 @@ keywords:
 ## Delivery History (`notifications:manage` — Least-Privilege Scoped)
 
 - **Global delivery log (`notifications:manage` + `audit:events:export`):** Currently **Super Administrator** only; displays recent delivery attempts across recipients and templates.
-- **Invitation + personal scope (`notifications:manage` + `access:invitations:manage`):** **Administrator** sees delivery attempts for their own account and `auth.invitation_issued` records only (email retries restricted to own email).
+- **Invitation + personal scope (`notifications:manage` + `access:invitations:manage`):** Any role granted both permissions (without `audit:events:export`) sees delivery attempts for their own account and `auth.invitation_issued` records only (email retries restricted to own email).
 - **Personal scope (`notifications:manage` only):** **Director** sees delivery attempts addressed strictly to their own account.
 - **Inbox only (`notifications:read`):** **Content Manager** and **Viewer** see only their personal `in_app` inbox.
 

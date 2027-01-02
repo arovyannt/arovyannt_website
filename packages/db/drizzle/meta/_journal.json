@@ -43,6 +43,13 @@
       "when": 1798805000000,
       "tag": "0005_m05_media_optimization_dedup",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798871311000,
+      "tag": "0006_m05_remove_administrator_role",
+      "breakpoints": true
     }
   ]
 }

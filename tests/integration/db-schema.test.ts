@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import {
+  AllowlistEntryInputSchema,
+  CreateInvitationInputSchema,
+  ReassignUserRoleInputSchema,
+  RoleKeySchema,
+} from '@arovyannt/contracts';
 import {
   assertDatabaseEnvironmentMatch,
   createPgliteDatabase,
@@ -13,21 +20,8 @@ import {
 } from '@arovyannt/db';
 
 async function migrateFromSql(db: Awaited<ReturnType<typeof createPgliteDatabase>>['db']) {
-  const dir = path.resolve(process.cwd(), 'packages/db/drizzle');
-  const files = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  for (const file of files) {
-    const content = fs.readFileSync(path.join(dir, file), 'utf8');
-    const stmts = content
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    for (const stmt of stmts) {
-      await db.execute(sql.raw(stmt));
-    }
-  }
+  const migrationsFolder = path.resolve(process.cwd(), 'packages/db/drizzle');
+  await migrate(db as unknown as Parameters<typeof migrate>[0], { migrationsFolder });
 }
 
 describe('M04 PostgreSQL schema & migrations (PGlite)', () => {
@@ -49,19 +43,42 @@ describe('M04 PostgreSQL schema & migrations (PGlite)', () => {
         appEnv: 'test',
       });
 
-      expect(firstSeed.roles).toBe(5);
-      expect(secondSeed.roles).toBe(5);
+      expect(firstSeed.roles).toBe(4);
+      expect(secondSeed.roles).toBe(4);
       expect(firstSeed.policies).toBeGreaterThanOrEqual(10);
 
       const allRoles = await handle.db.select().from(roles);
       const roleKeys = allRoles.map((r) => r.key).sort();
-      expect(roleKeys).toEqual([
-        'administrator',
-        'content_manager',
-        'director',
-        'super_administrator',
-        'viewer',
-      ]);
+      expect(roleKeys).toEqual(['content_manager', 'director', 'super_administrator', 'viewer']);
+
+      // Removed administrator role must be rejected by contracts and DB foreign keys.
+      expect(RoleKeySchema.safeParse('administrator').success).toBe(false);
+      expect(
+        AllowlistEntryInputSchema.safeParse({
+          email: 'retired@test.arovyannt.invalid',
+          roleKey: 'administrator',
+        }).success,
+      ).toBe(false);
+      expect(
+        ReassignUserRoleInputSchema.safeParse({
+          targetUserId: 'usr_any',
+          roleKey: 'administrator',
+        }).success,
+      ).toBe(false);
+      expect(
+        CreateInvitationInputSchema.safeParse({
+          email: 'retired@test.arovyannt.invalid',
+          roleKey: 'administrator',
+        }).success,
+      ).toBe(false);
+      await expect(
+        handle.db.insert(emailAllowlist).values({
+          id: 'alw_retired_admin',
+          email: 'retired@test.arovyannt.invalid',
+          roleKey: 'administrator',
+          status: 'allowed',
+        }),
+      ).rejects.toThrow();
 
       // Fail-closed cross-environment database marker guard must block mismatched APP_ENV.
       await expect(assertDatabaseEnvironmentMatch(handle.db, 'production')).rejects.toThrow(

@@ -58,12 +58,6 @@ const SYNTHETIC_ACCOUNTS: ReadonlyArray<{
     role: 'super_administrator',
   },
   {
-    id: 'usr_synth_admin',
-    email: 'admin@test.arovyannt.invalid',
-    name: 'Synthetic Administrator',
-    role: 'administrator',
-  },
-  {
     id: 'usr_synth_content',
     email: 'content@test.arovyannt.invalid',
     name: 'Synthetic Content Manager',

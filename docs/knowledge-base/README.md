@@ -4,7 +4,6 @@ title: Admin Knowledge Base — Purpose and Maintenance Contract
 summary: Explains the organization, metadata schema, public-repository safety rules, and milestone maintenance contract for the AROVYANNT Admin Console knowledge base.
 module: knowledge-base
 audience:
-  - administrator
   - super_administrator
   - director
   - content_manager

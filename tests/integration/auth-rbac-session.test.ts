@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import {
   acceptInvitation,
   authenticateWithPassword,
@@ -43,20 +43,8 @@ async function setupMigratedDb(): Promise<{ db: AppDb; close: () => Promise<void
   process.env.AUTH_ENCRYPTION_KEY = 'test-only-encryption-key-material-32chars!!';
   process.env.BETTER_AUTH_SECRET = 'test-only-better-auth-secret-32chars!!!!';
   const handle = await createPgliteDatabase();
-  const dir = path.resolve(process.cwd(), 'packages/db/drizzle');
-  const files = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  for (const file of files) {
-    const content = fs.readFileSync(path.join(dir, file), 'utf8');
-    for (const stmt of content
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      await handle.db.execute(sql.raw(stmt));
-    }
-  }
+  const migrationsFolder = path.resolve(process.cwd(), 'packages/db/drizzle');
+  await migrate(handle.db as unknown as Parameters<typeof migrate>[0], { migrationsFolder });
   await seedDatabase(handle.db, { includeSyntheticAllowlist: true });
   return { db: handle.db, close: handle.close };
 }

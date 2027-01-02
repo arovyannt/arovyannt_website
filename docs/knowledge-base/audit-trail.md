@@ -4,7 +4,6 @@ title: Audit Trail Interpretation and Limitations
 summary: Explains protected append-only hash-chained audit events, filtering, automatic redaction, UTC forensic timestamps, and database-owner limitations.
 module: audit-trail
 audience:
-  - administrator
   - super_administrator
   - director
 visibility: restricted_admin_guidance

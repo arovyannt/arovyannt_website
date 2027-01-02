@@ -13,10 +13,9 @@ import {
  * Idempotent M04 reference & synthetic test data seed.
  * ZERO real director emails, credentials, or personal data.
  *
- * Five explicit roles:
+ * Four explicit active roles:
  * - super_administrator: Controlled admin role (NOT a governance bypass or director quorum voter).
  * - director: Equal governance voting privileges across all directors; operational mutations separately assignable.
- * - administrator: Scoped operational & invitation management (NOT a governance voter).
  * - content_manager: Scoped content management & request submission (NOT a governance voter).
  * - viewer: Read-only oversight access (NOT a governance voter).
  */
@@ -45,13 +44,6 @@ const SEED_ROLES: ReadonlyArray<{
     label: 'Director',
     description:
       'Equal governance privileges across all directors for peer approvals and oversight. Operational permissions are separately assignable.',
-    isSystem: true,
-  },
-  {
-    key: 'administrator',
-    label: 'Administrator',
-    description:
-      'Scoped operational role for invitations, diagnostics, notifications, and content support without director voting authority.',
     isSystem: true,
   },
   {
@@ -422,29 +414,6 @@ const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
     'jobs:read',
     'ops:health:read',
     'analytics:read',
-  ],
-  administrator: [
-    'admin:overview:read',
-    'access:allowlist:read',
-    'access:invitations:read',
-    'access:invitations:manage',
-    'access:users:read',
-    'audit:events:read',
-    'notifications:read',
-    'notifications:manage',
-    'settings:security:manage',
-    'system:diagnostics:read',
-    'content:read',
-    'content:write',
-    'content:preview',
-    'media:read',
-    'media:upload',
-    'media:delete',
-    'subscriptions:read',
-    'newsletter:read',
-    'newsletter:manage',
-    'jobs:read',
-    'ops:health:read',
   ],
   content_manager: [
     'admin:overview:read',

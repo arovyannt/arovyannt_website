@@ -91,7 +91,7 @@ async function setupEnv() {
   const syntheticUsers: Array<{
     id: string;
     email: string;
-    role: 'super_administrator' | 'director' | 'administrator' | 'content_manager' | 'viewer';
+    role: 'super_administrator' | 'director' | 'content_manager' | 'viewer';
     name: string;
   }> = [
     { id: 'u_sa', email: 'sa@test.arovyannt.invalid', role: 'super_administrator', name: 'SA' },

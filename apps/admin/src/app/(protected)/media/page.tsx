@@ -12,8 +12,7 @@ export default async function MediaPage() {
   const db = await getDb();
   const initialData = await listMediaInventory(db, { page: 1, pageSize: 12 });
   const { status } = getMediaStorage();
-  const isPrivilegedDeleter =
-    session.roles.includes('super_administrator') || session.roles.includes('administrator');
+  const isPrivilegedDeleter = session.roles.includes('super_administrator');
 
   return (
     <AdminShell user={session}>

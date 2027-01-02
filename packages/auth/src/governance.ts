@@ -35,7 +35,7 @@ import { assertCriticalConfirmation, requirePermission, type ActorContext } from
 
 /**
  * Returns IDs of all active, allowlisted users holding the equal `director` role.
- * Non-director roles (including `super_administrator`, `administrator`, `content_manager`, `viewer`)
+ * Non-director roles (including `super_administrator`, `content_manager`, `viewer`)
  * are strictly excluded from governance voting population and quorum denominators.
  */
 export async function getActiveDirectorIds(db: AppDb): Promise<string[]> {

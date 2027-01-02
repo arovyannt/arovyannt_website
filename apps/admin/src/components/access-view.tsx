@@ -68,13 +68,7 @@ interface PendingCritical {
   body: Record<string, unknown>;
 }
 
-const ALL_ROLE_KEYS: RoleKey[] = [
-  'super_administrator',
-  'director',
-  'administrator',
-  'content_manager',
-  'viewer',
-];
+const ALL_ROLE_KEYS: RoleKey[] = ['super_administrator', 'director', 'content_manager', 'viewer'];
 
 export function AccessView({ initialData }: { initialData: AccessData }) {
   const [data, setData] = useState<AccessData>(initialData);

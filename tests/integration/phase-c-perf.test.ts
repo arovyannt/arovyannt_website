@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   beginTotpEnrollment,
@@ -74,7 +74,7 @@ async function createTrackedDb(): Promise<TrackedDb> {
       .split('--> statement-breakpoint')
       .map((s) => s.trim())
       .filter(Boolean)) {
-      await db.execute(sql.raw(stmt));
+      await client.exec(stmt);
     }
   }
   await seedDatabase(db, { appEnv: 'test', includeSyntheticAllowlist: false });
@@ -97,7 +97,7 @@ async function seedUser(
   opts: {
     id: string;
     email: string;
-    roleKey: 'super_administrator' | 'director' | 'administrator' | 'content_manager' | 'viewer';
+    roleKey: 'super_administrator' | 'director' | 'content_manager' | 'viewer';
     twoFactorEnabled?: boolean;
   },
 ) {
@@ -134,7 +134,7 @@ describe('Phase C targeted performance & security regression coverage', () => {
       await seedUser(t.db, {
         id: 'usr_rc',
         email: 'rc@test.arovyannt.invalid',
-        roleKey: 'administrator',
+        roleKey: 'super_administrator',
       });
       const ses = await createServerSession(t.db, 'usr_rc', {
         mfaVerified: false,
@@ -291,7 +291,7 @@ describe('Phase C targeted performance & security regression coverage', () => {
       await seedUser(t.db, {
         id: 'usr_eval',
         email: 'eval@test.arovyannt.invalid',
-        roleKey: 'administrator',
+        roleKey: 'super_administrator',
         twoFactorEnabled: true,
       });
 
@@ -313,7 +313,7 @@ describe('Phase C targeted performance & security regression coverage', () => {
         },
       ]);
 
-      const perms = await getEffectivePermissions(t.db, 'usr_eval', ['administrator']);
+      const perms = await getEffectivePermissions(t.db, 'usr_eval', ['super_administrator']);
       expect(perms.has('audit:events:export')).toBe(true);
       expect(perms.has('access:invitations:manage')).toBe(false);
 
@@ -364,7 +364,7 @@ describe('Phase C targeted performance & security regression coverage', () => {
       const actor: ActorContext = {
         userId: 'usr_eval',
         email: 'eval@test.arovyannt.invalid',
-        role: 'administrator',
+        role: 'super_administrator',
         correlationId: 'corr-phase-c-test',
       };
       await expect(

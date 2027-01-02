@@ -24,6 +24,7 @@ coverage/
 playwright-report/
 test-results/
 .pglite-*/
+.local-backups/
 
 # Logs & OS files
 *.log

@@ -5,7 +5,6 @@ summary: Defines AROVYANNT's permanent D-33 hosting-independence architecture, O
 module: infrastructure-and-portability
 audience:
   - director
-  - administrator
   - super_administrator
 visibility: restricted_admin_guidance
 requiredPermissions:

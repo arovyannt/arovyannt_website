@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import {
   acceptInvitation,
   bootstrapInitialAdmin,
@@ -44,20 +44,8 @@ import {
 
 async function setupEmptyDb(): Promise<{ db: AppDb; close: () => Promise<void> }> {
   const handle = await createPgliteDatabase();
-  const dir = path.resolve(process.cwd(), 'packages/db/drizzle');
-  const files = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  for (const file of files) {
-    const content = fs.readFileSync(path.join(dir, file), 'utf8');
-    for (const stmt of content
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      await handle.db.execute(sql.raw(stmt));
-    }
-  }
+  const migrationsFolder = path.resolve(process.cwd(), 'packages/db/drizzle');
+  await migrate(handle.db as unknown as Parameters<typeof migrate>[0], { migrationsFolder });
   await seedDatabase(handle.db, { includeSyntheticAllowlist: false, appEnv: 'test' });
   return { db: handle.db, close: handle.close };
 }
@@ -193,7 +181,7 @@ describe('M04 consolidated security, lifecycle, RBAC, and bootstrap regressions'
     }
   });
 
-  it('verifies all 5 roles positive/negative permissions, last-admin safety, role reassignment, password reset, and MFA remediation', async () => {
+  it('verifies all 4 roles positive/negative permissions, last-admin safety, role reassignment, password reset, and MFA remediation', async () => {
     const { db, close } = await setupEmptyDb();
     try {
       const sa = await bootstrapInitialAdmin(db, {
@@ -211,7 +199,6 @@ describe('M04 consolidated security, lifecycle, RBAC, and bootstrap regressions'
 
       const roleEmails: Array<[RoleKey, string]> = [
         ['director', 'd1@test.arovyannt.invalid'],
-        ['administrator', 'adm@test.arovyannt.invalid'],
         ['content_manager', 'cm@test.arovyannt.invalid'],
         ['viewer', 'vw@test.arovyannt.invalid'],
       ];
@@ -232,10 +219,9 @@ describe('M04 consolidated security, lifecycle, RBAC, and bootstrap regressions'
         usersByRole.set(role, acc);
       }
 
-      // Check effective permissions for all 5 roles.
+      // Check effective permissions for all 4 roles.
       const saPerms = await getEffectivePermissions(db, sa.userId);
       const dirPerms = await getEffectivePermissions(db, usersByRole.get('director')!.userId);
-      const admPerms = await getEffectivePermissions(db, usersByRole.get('administrator')!.userId);
       const cmPerms = await getEffectivePermissions(db, usersByRole.get('content_manager')!.userId);
       const vwPerms = await getEffectivePermissions(db, usersByRole.get('viewer')!.userId);
 
@@ -244,8 +230,6 @@ describe('M04 consolidated security, lifecycle, RBAC, and bootstrap regressions'
       expect(dirPerms.has('governance:requests:review')).toBe(true);
       expect(dirPerms.has('access:users:suspend')).toBe(false);
       expect(dirPerms.has('access:roles:manage')).toBe(false);
-      expect(admPerms.has('access:invitations:manage')).toBe(true);
-      expect(admPerms.has('access:users:suspend')).toBe(false);
       expect(cmPerms.has('audit:events:read')).toBe(false);
       expect(cmPerms.has('access:users:read')).toBe(false);
       expect(cmPerms.has('governance:requests:create')).toBe(true);

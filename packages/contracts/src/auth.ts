@@ -17,7 +17,6 @@ export type InvitationStatus = z.infer<typeof InvitationStatusSchema>;
 export const RoleKeySchema = z.enum([
   'super_administrator',
   'director',
-  'administrator',
   'content_manager',
   'viewer',
 ]);
@@ -26,7 +25,6 @@ export type RoleKey = z.infer<typeof RoleKeySchema>;
 export const ROLE_LABELS: Record<RoleKey, string> = {
   super_administrator: 'Super Administrator',
   director: 'Director',
-  administrator: 'Administrator',
   content_manager: 'Content Manager',
   viewer: 'Viewer',
 };

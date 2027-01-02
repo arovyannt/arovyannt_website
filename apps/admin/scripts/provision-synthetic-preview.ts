@@ -1,5 +1,5 @@
 /**
- * PREVIEW-ONLY repeatable CLI to provision the 7 fresh synthetic @test.arovyannt.invalid
+ * PREVIEW-ONLY repeatable CLI to provision the 6 fresh synthetic @test.arovyannt.invalid
  * accounts against Neon `preview` (`br-icy-snow-bsyk0l91`) for Batch C acceptance testing.
  *
  * Security invariants:
@@ -66,12 +66,6 @@ const SYNTHETIC_PREVIEW_ACCOUNTS: ReadonlyArray<{
     email: 'superadmin-p@test.arovyannt.invalid',
     name: 'Preview Super Administrator',
     role: 'super_administrator',
-  },
-  {
-    id: 'usr_prev_admin',
-    email: 'admin-p@test.arovyannt.invalid',
-    name: 'Preview Administrator',
-    role: 'administrator',
   },
   {
     id: 'usr_prev_content',
