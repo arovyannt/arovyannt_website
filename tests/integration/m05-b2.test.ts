@@ -250,7 +250,7 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
         }),
       ).rejects.toThrow(/Missing required permission/i);
       await expect(
-        publishContentRevision(db, actors.cm1!, {
+        publishContentRevision(db, actors.d1!, {
           contentItemId: draft1.contentItemId,
           revisionId: rev2.revisionId,
           expectedVersion: rev2.version,
@@ -266,7 +266,7 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
       for (let i = 2; i <= 5; i++) {
         await publishContentRevision(
           db,
-          actors.cm1!,
+          actors.d1!,
           {
             contentItemId: draft1.contentItemId,
             revisionId: curRevId,
@@ -364,7 +364,7 @@ describe('M05 Batch B2 — CMS, Governance, Public Reader, Media & Durable Jobs 
       });
 
       // Deleting referenced media is blocked (409)
-      await expect(deleteMediaAssetSafely(db, actors.sa!, storage, uploaded.id)).rejects.toThrow(
+      await expect(deleteMediaAssetSafely(db, actors.cm1!, storage, uploaded.id)).rejects.toThrow(
         /referenced/i,
       );
 

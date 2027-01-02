@@ -223,7 +223,7 @@ describe('Audit hash-chain integrity & RBAC catalogue least privilege', () => {
       const rpCnt = await client.query<{ cnt: string }>(
         'SELECT count(*)::text AS cnt FROM public.role_permissions',
       );
-      expect(Number(rpCnt.rows[0]?.cnt)).toBe(94);
+      expect(Number(rpCnt.rows[0]?.cnt)).toBe(86);
       await client.exec('COMMIT;');
 
       for (const stmt of [

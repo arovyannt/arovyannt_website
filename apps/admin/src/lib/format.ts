@@ -18,9 +18,13 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'rbac.permission_grant': 'Permission override granted',
   'rbac.permission_deny': 'Permission override denied',
   'rbac.permission_clear': 'Permission override cleared',
+  'rbac.permission_override_blocked_governance_required':
+    'Urgent-publish override blocked (governance required)',
   'user.suspended': 'Account suspended',
   'user.reactivated': 'Account reactivated',
   'user.role_reassigned': 'User role reassigned',
+  'user.role_reassignment_blocked_governance_required':
+    'Director promotion blocked (governance required)',
   'allowlist.allowed': 'Email added to allowlist',
   'allowlist.revoked': 'Email revoked from allowlist',
   'invitation.created': 'Invitation created',
@@ -29,6 +33,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'invitation.accepted': 'Invitation accepted',
   'governance.mode_changed': 'Governance mode changed',
   'governance.request_created': 'Approval request created',
+  'governance.request_type_denied': 'Governance request type denied',
   'governance.request_cancelled': 'Approval request cancelled',
   'governance.request_executed': 'Approved request executed',
   'governance.request_noted': 'Approval request noted',

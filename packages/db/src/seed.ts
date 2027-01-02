@@ -36,27 +36,28 @@ const SEED_ROLES: ReadonlyArray<{
     key: 'super_administrator',
     label: 'Super Administrator',
     description:
-      'Controlled administrative role for access, policy proposals, and diagnostics. Never bypasses MFA, audit integrity, or director governance quorum.',
+      'Technical administration, identity, security, governance configuration, audit, diagnostics, vendor subscriptions, analytics, and unreferenced media maintenance deletion (media:read, media:delete only). No media upload, editorial privileges, governance voting, execution, or urgent publish bypass.',
     isSystem: true,
   },
   {
     key: 'director',
     label: 'Director',
     description:
-      'Equal governance privileges across all directors for peer approvals and oversight. Operational permissions are separately assignable.',
+      'Broad business and operational role with full ordinary content authoring, media management, independent ordinary approval, urgent publish by default, critical/legal governance voting and execution, subscriptions, newsletter, audit, and diagnostics.',
     isSystem: true,
   },
   {
     key: 'content_manager',
     label: 'Content Manager',
     description:
-      'Scoped role for drafting content and submitting governance review requests without approval or policy privileges.',
+      'Full ordinary editorial workflow, media management, independent ordinary approval, newsletter management, and analytics. Urgent publication privilege may only be granted or revoked via approved governance.',
     isSystem: true,
   },
   {
     key: 'viewer',
     label: 'Viewer',
-    description: 'Read-only access to overview, governance status, notifications, and content.',
+    description:
+      'Read-only business overview and analytics, personal notifications, and own account security. No content, media, governance, access control, audit, or raw diagnostics access.',
     isSystem: true,
   },
 ];
@@ -337,8 +338,9 @@ const SEED_PERMISSIONS: ReadonlyArray<{
 ];
 
 const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
-  // Controlled administrative role: NO `governance:requests:review` or `governance:requests:execute`
-  // so Super Administrator cannot vote in director quorum or bypass peer approvals.
+  // Technical administration & identity separation: NO default editorial/media/newsletter privileges,
+  // NO `governance:requests:review`, `governance:requests:execute`, `content:approve_ordinary`, or
+  // `content:publish_urgent`.
   super_administrator: [
     'admin:overview:read',
     'access:allowlist:read',
@@ -359,30 +361,19 @@ const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
     'notifications:manage',
     'settings:security:manage',
     'system:diagnostics:read',
-    'content:read',
-    'content:write',
-    'content:preview',
-    'content:publish_ordinary',
-    'content:publish_legal',
-    'content:unpublish',
-    'content:rollback',
-    'content:schedule',
     'media:read',
-    'media:upload',
     'media:delete',
     'subscriptions:read',
     'subscriptions:manage',
-    'newsletter:read',
-    'newsletter:manage',
-    'newsletter:export_delete',
     'jobs:read',
     'jobs:retry',
     'ops:health:read',
     'ops:maintenance:run',
+    'analytics:read',
   ],
-  // Equal governance privileges across all directors. Operational mutations
-  // (`access:*:manage`, `access:users:suspend`, `governance:policies:manage`,
-  // `governance:mode:manage`, `audit:events:export`) are separately assignable per user.
+  // Broad business & operational freedom: full ordinary authoring/editing, media management,
+  // independent ordinary approval, urgent publish by default, critical/legal governance voting &
+  // execution, vendor subscriptions, newsletter management, audit read, and operational diagnostics.
   director: [
     'admin:overview:read',
     'access:allowlist:read',
@@ -399,6 +390,7 @@ const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
     'settings:security:manage',
     'system:diagnostics:read',
     'content:read',
+    'content:write',
     'content:preview',
     'content:approve_ordinary',
     'content:publish_ordinary',
@@ -408,13 +400,20 @@ const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
     'content:rollback',
     'content:schedule',
     'media:read',
+    'media:upload',
+    'media:delete',
     'subscriptions:read',
     'subscriptions:manage',
     'newsletter:read',
+    'newsletter:manage',
+    'newsletter:export_delete',
     'jobs:read',
     'ops:health:read',
     'analytics:read',
   ],
+  // Full ordinary editorial workflow, media management, independent ordinary approval, newsletter
+  // management, and analytics. `content:publish_urgent` is intentionally EXCLUDED by default and
+  // may only be granted or revoked via approved governance (`critical_access_change`).
   content_manager: [
     'admin:overview:read',
     'governance:requests:read',
@@ -426,23 +425,22 @@ const ROLE_PERMISSION_MAP: Record<RoleKey, readonly PermissionKey[]> = {
     'content:preview',
     'content:approve_ordinary',
     'content:publish_ordinary',
-    'content:publish_urgent',
     'content:unpublish',
     'content:rollback',
     'content:schedule',
     'media:read',
     'media:upload',
     'media:delete',
+    'newsletter:read',
+    'newsletter:manage',
+    'analytics:read',
   ],
+  // Minimal read-only business oversight: overview, analytics, personal notifications, and security.
   viewer: [
     'admin:overview:read',
-    'governance:requests:read',
-    'governance:policies:read',
     'notifications:read',
     'settings:security:manage',
-    'content:read',
-    'content:preview',
-    'media:read',
+    'analytics:read',
   ],
 };
 

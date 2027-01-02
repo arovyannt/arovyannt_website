@@ -235,7 +235,8 @@ describe('M04 consolidated security, lifecycle, RBAC, and bootstrap regressions'
       expect(cmPerms.has('governance:requests:create')).toBe(true);
       expect(vwPerms.has('audit:events:read')).toBe(false);
       expect(vwPerms.has('governance:requests:create')).toBe(false);
-      expect(vwPerms.has('governance:requests:read')).toBe(true);
+      expect(vwPerms.has('governance:requests:read')).toBe(false);
+      expect(vwPerms.has('analytics:read')).toBe(true);
 
       // Cannot grant governance voting permission to non-director via override.
       await expect(

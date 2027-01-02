@@ -230,6 +230,28 @@ export async function setUserPermissionOverride(
     }
   }
 
+  // Urgent publication privilege grants/revokes for non-directors (e.g. Content Managers) ALWAYS
+  // require approved critical governance execution — even during initial_delivery mode.
+  if (permissionKey === 'content:publish_urgent' && !targetRoles.includes(GOVERNANCE_VOTER_ROLE)) {
+    await recordAuditEvent(db, {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      category: 'security',
+      action: 'rbac.permission_override_blocked_governance_required',
+      outcome: 'denied',
+      entityType: 'user',
+      entityId: targetUserId,
+      correlationId: actor.correlationId,
+      after: { permissionKey, effect, reason },
+    });
+    throw new AppError({
+      code: 'APPROVAL_REQUIRED',
+      message:
+        'Granting or revoking urgent publication privileges for non-director accounts requires an approved critical_access_change governance request.',
+      statusCode: 403,
+    });
+  }
+
   // Prevent removing administrative recovery capability from the last active Super Administrator.
   if (
     effect === 'deny' &&
@@ -358,7 +380,30 @@ export async function reassignUserRole(
     });
   }
 
-  // Prevent unilateral promotion/demotion of governance roles in formal mode.
+  // Prevent unilateral promotion of any existing user to Director in ALL modes
+  // (including initial_delivery). Requires an approved critical_access_change governance request.
+  if (nextRoleKey === GOVERNANCE_VOTER_ROLE) {
+    await recordAuditEvent(db, {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      category: 'security',
+      action: 'user.role_reassignment_blocked_governance_required',
+      outcome: 'denied',
+      entityType: 'user',
+      entityId: targetUserId,
+      correlationId: actor.correlationId,
+      before: { roles: previousRoles },
+      after: { nextRole: nextRoleKey, reason },
+    });
+    throw new AppError({
+      code: 'APPROVAL_REQUIRED',
+      message:
+        'Promoting an existing user to Director requires an approved critical_access_change governance request.',
+      statusCode: 403,
+    });
+  }
+
+  // Prevent unilateral demotion/reassignment of governance roles in formal mode.
   if ((touchesDirector || touchesSuperAdmin) && (await isFormalGovernanceMode(db))) {
     throw new AppError({
       code: 'FORBIDDEN',
@@ -576,14 +621,19 @@ export async function upsertAllowlistEntry(
       .values({
         id,
         email: normalized,
-        roleKey,
+        roleKey: linkedUser && existing ? existing.roleKey : roleKey,
         status,
         note,
         addedByUserId: actor.userId,
       })
       .onConflictDoUpdate({
         target: emailAllowlist.email,
-        set: { roleKey, status, note, updatedAt: new Date() },
+        set: {
+          roleKey: linkedUser && existing ? existing.roleKey : roleKey,
+          status,
+          note,
+          updatedAt: new Date(),
+        },
       });
 
     // Keep pending invitations synchronized with allowlist state.

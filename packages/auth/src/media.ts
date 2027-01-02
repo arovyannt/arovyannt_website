@@ -953,7 +953,7 @@ export async function deleteMediaAssetSafely(
     });
     throw new AppError({
       code: 'FORBIDDEN',
-      message: 'Content Managers may only delete their own unreferenced media assets.',
+      message: 'You may only delete your own unreferenced media assets.',
       statusCode: 403,
     });
   }

@@ -186,6 +186,53 @@ async function main() {
       fs.writeFileSync(process.env.E2E_CONTENT_TOTP_SECRET_FILE, secretBase32, { mode: 0o600 });
     }
 
+    // Optional synthetic Viewer account for isolated Viewer RBAC E2E testing.
+    if (process.env.E2E_VIEWER_TOTP_SECRET_FILE) {
+      const vwEmail = 'viewer-e2e@test.arovyannt.invalid';
+      const [existingVw] = await handle.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, vwEmail))
+        .limit(1);
+      let vwUserId = existingVw?.id;
+      if (!vwUserId) {
+        vwUserId = 'usr_synth_e2e_viewer_1';
+        await handle.db
+          .insert(emailAllowlist)
+          .values({
+            id: 'alw_synth_e2e_viewer_1',
+            email: vwEmail,
+            status: 'allowed',
+            roleKey: 'viewer',
+            note: 'E2E synthetic viewer',
+          })
+          .onConflictDoNothing();
+        await handle.db.insert(users).values({
+          id: vwUserId,
+          name: 'Synthetic Viewer',
+          email: vwEmail,
+          emailVerified: true,
+          status: 'active',
+          twoFactorEnabled: false,
+        });
+        await handle.db.insert(accounts).values({
+          id: 'acc_synth_e2e_viewer_1',
+          accountId: vwUserId,
+          providerId: 'credential',
+          userId: vwUserId,
+          password: await hashPassword(testPass),
+        });
+        await handle.db
+          .insert(userRoles)
+          .values({ userId: vwUserId, roleKey: 'viewer' })
+          .onConflictDoNothing();
+      }
+      const { secretBase32 } = await beginTotpEnrollment(handle.db, vwUserId, vwEmail);
+      const code = computeTotpAtStep(secretBase32, Math.floor(Date.now() / 30_000));
+      await finalizeTotpEnrollment(handle.db, vwUserId, 'ses_e2e_bootstrap_vw', code);
+      fs.writeFileSync(process.env.E2E_VIEWER_TOTP_SECRET_FILE, secretBase32, { mode: 0o600 });
+    }
+
     process.stdout.write('E2E synthetic PGlite database initialized cleanly.\n');
   } finally {
     await handle.close();

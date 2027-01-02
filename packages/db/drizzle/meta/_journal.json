@@ -50,6 +50,20 @@
       "when": 1798871311000,
       "tag": "0006_m05_remove_administrator_role",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0007_m05_four_role_permission_realignment",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798903600000,
+      "tag": "0008_m05_sa_media_maintenance",
+      "breakpoints": true
     }
   ]
 }

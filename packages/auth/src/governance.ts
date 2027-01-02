@@ -23,6 +23,9 @@ import {
   approvalRequests,
   emailAllowlist,
   governancePolicies,
+  invitations,
+  sessions,
+  userPermissions,
   userRoles,
   users,
   type AppDb,
@@ -31,7 +34,12 @@ import { AppError } from '@arovyannt/utils';
 import { recordAuditEvent } from './audit';
 import { hashPayload } from './crypto';
 import { enqueueNotification, resolvePeerDirectors } from './notifications';
-import { assertCriticalConfirmation, requirePermission, type ActorContext } from './rbac';
+import {
+  assertCriticalConfirmation,
+  getUserRoles,
+  requirePermission,
+  type ActorContext,
+} from './rbac';
 
 /**
  * Returns IDs of all active, allowlisted users holding the equal `director` role.
@@ -202,6 +210,42 @@ export async function createApprovalRequest(
   input: CreateApprovalInput,
 ) {
   await requirePermission(db, actor, 'governance:requests:create');
+
+  // Content Managers may only initiate routine publications or governed urgent-publish access requests.
+  const actorRoles = await getUserRoles(db, actor.userId);
+  const isContentManagerOnly =
+    actorRoles.includes('content_manager') &&
+    !actorRoles.includes('director') &&
+    !actorRoles.includes('super_administrator');
+  if (isContentManagerOnly) {
+    const isUrgentPublishAccessReq =
+      input.requestType === 'critical_access_change' &&
+      input.payload.permissionKey === 'content:publish_urgent' &&
+      (input.payload.action === 'grant_permission' ||
+        input.payload.action === 'revoke_permission') &&
+      typeof input.payload.targetUserId === 'string' &&
+      input.payload.targetUserId.trim().length > 0;
+    const allowed = input.requestType === 'routine_publication' || isUrgentPublishAccessReq;
+    if (!allowed) {
+      await recordAuditEvent(db, {
+        actorId: actor.userId,
+        actorRole: actor.role,
+        category: 'governance',
+        action: 'governance.request_type_denied',
+        outcome: 'denied',
+        entityType: 'approval_request',
+        entityId: input.requestType,
+        correlationId: actor.correlationId,
+        metadata: { requestType: input.requestType },
+      });
+      throw new AppError({
+        code: 'FORBIDDEN',
+        message:
+          'Content Managers may only create routine publication requests or urgent-publish access change requests.',
+        statusCode: 403,
+      });
+    }
+  }
 
   const id = `gov_${crypto.randomUUID().replace(/-/g, '')}`;
   const operatingMode = await getOperatingMode(db);
@@ -920,6 +964,171 @@ export async function executeApprovedRequest(
           }
           await tx.update(governancePolicies).set(patch).where(eq(governancePolicies.key, polKey));
         }
+      }
+    }
+
+    // Apply approved governed urgent-publish grant/revoke for non-directors atomically.
+    // Unilateral grants/revokes are strictly blocked in `setUserPermissionOverride` regardless
+    // of operating mode (`initial_delivery` or `formal_director_governance`).
+    if (req.requestType === 'critical_access_change') {
+      const accessAction =
+        typeof req.payloadJson.action === 'string' ? req.payloadJson.action : null;
+      const targetUserId =
+        typeof req.payloadJson.targetUserId === 'string' ? req.payloadJson.targetUserId : null;
+      const permKey =
+        typeof req.payloadJson.permissionKey === 'string' ? req.payloadJson.permissionKey : null;
+      if (
+        (accessAction === 'grant_permission' || accessAction === 'revoke_permission') &&
+        targetUserId &&
+        permKey === 'content:publish_urgent'
+      ) {
+        if (req.quorumRequired < 2) {
+          throw new AppError({
+            code: 'FORBIDDEN',
+            message:
+              'Urgent publication access changes require critical director quorum (>= 2 approvals).',
+            statusCode: 403,
+          });
+        }
+        const reason =
+          typeof req.payloadJson.reason === 'string' && req.payloadJson.reason.trim().length > 0
+            ? req.payloadJson.reason.trim()
+            : `Approved governance request ${req.id}`;
+        if (accessAction === 'grant_permission') {
+          await tx
+            .insert(userPermissions)
+            .values({
+              userId: targetUserId,
+              permissionKey: 'content:publish_urgent',
+              effect: 'grant',
+              grantedByUserId: executor.userId,
+              reason,
+            })
+            .onConflictDoUpdate({
+              target: [userPermissions.userId, userPermissions.permissionKey],
+              set: {
+                effect: 'grant',
+                grantedByUserId: executor.userId,
+                reason,
+                createdAt: now,
+              },
+            });
+          await recordAuditEvent(tx as unknown as AppDb, {
+            actorId: executor.userId,
+            actorRole: executor.role,
+            category: 'security',
+            action: 'rbac.permission_grant',
+            outcome: 'success',
+            entityType: 'user',
+            entityId: targetUserId,
+            correlationId: executor.correlationId,
+            after: {
+              permissionKey: 'content:publish_urgent',
+              effect: 'grant',
+              governanceRequestId: req.id,
+              reason,
+            },
+          });
+        } else {
+          await tx
+            .insert(userPermissions)
+            .values({
+              userId: targetUserId,
+              permissionKey: 'content:publish_urgent',
+              effect: 'deny',
+              grantedByUserId: executor.userId,
+              reason,
+            })
+            .onConflictDoUpdate({
+              target: [userPermissions.userId, userPermissions.permissionKey],
+              set: {
+                effect: 'deny',
+                grantedByUserId: executor.userId,
+                reason,
+                createdAt: now,
+              },
+            });
+          // Revoke active sessions immediately upon privilege reduction.
+          if (targetUserId !== executor.userId) {
+            await tx.delete(sessions).where(eq(sessions.userId, targetUserId));
+          }
+          await recordAuditEvent(tx as unknown as AppDb, {
+            actorId: executor.userId,
+            actorRole: executor.role,
+            category: 'security',
+            action: 'rbac.permission_deny',
+            outcome: 'success',
+            entityType: 'user',
+            entityId: targetUserId,
+            correlationId: executor.correlationId,
+            after: {
+              permissionKey: 'content:publish_urgent',
+              effect: 'deny',
+              governanceRequestId: req.id,
+              reason,
+            },
+          });
+        }
+      } else if (accessAction === 'promote_to_director' && targetUserId) {
+        if (req.quorumRequired < 2) {
+          throw new AppError({
+            code: 'FORBIDDEN',
+            message:
+              'Promoting a user to Director requires critical director quorum (>= 2 approvals).',
+            statusCode: 403,
+          });
+        }
+        const [target] = await tx
+          .select({ id: users.id, email: users.email, status: users.status })
+          .from(users)
+          .where(eq(users.id, targetUserId))
+          .limit(1);
+        if (!target) {
+          throw new AppError({
+            code: 'NOT_FOUND',
+            message: 'Target user account not found.',
+            statusCode: 404,
+          });
+        }
+        const prevRolesRows = await tx
+          .select({ roleKey: userRoles.roleKey })
+          .from(userRoles)
+          .where(eq(userRoles.userId, targetUserId));
+        const previousRoles = prevRolesRows.map((r) => r.roleKey);
+        const normalizedEmail = target.email.toLowerCase();
+        const reason =
+          typeof req.payloadJson.reason === 'string' && req.payloadJson.reason.trim().length > 0
+            ? req.payloadJson.reason.trim()
+            : `Approved governance request ${req.id}`;
+
+        await tx.delete(userRoles).where(eq(userRoles.userId, targetUserId));
+        await tx.insert(userRoles).values({
+          userId: targetUserId,
+          roleKey: GOVERNANCE_VOTER_ROLE,
+          grantedByUserId: executor.userId,
+        });
+        await tx
+          .update(emailAllowlist)
+          .set({ roleKey: GOVERNANCE_VOTER_ROLE, updatedAt: now })
+          .where(eq(emailAllowlist.email, normalizedEmail));
+        await tx
+          .update(invitations)
+          .set({ status: 'revoked' })
+          .where(and(eq(invitations.email, normalizedEmail), eq(invitations.status, 'pending')));
+        await tx.delete(sessions).where(eq(sessions.userId, targetUserId));
+
+        await recordAuditEvent(tx as unknown as AppDb, {
+          actorId: executor.userId,
+          actorRole: executor.role,
+          category: 'security',
+          action: 'user.role_reassigned',
+          outcome: 'success',
+          entityType: 'user',
+          entityId: targetUserId,
+          correlationId: executor.correlationId,
+          before: { roles: previousRoles },
+          after: { nextRole: GOVERNANCE_VOTER_ROLE, governanceRequestId: req.id, reason },
+        });
       }
     }
 

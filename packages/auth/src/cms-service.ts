@@ -551,7 +551,13 @@ export async function submitContentApprovalDecision(
     });
   }
 
-  if (req.requestedByUserId === actor.userId) {
+  const [rev] = await db
+    .select({ authorId: contentRevisions.authorId })
+    .from(contentRevisions)
+    .where(eq(contentRevisions.id, req.revisionId))
+    .limit(1);
+
+  if (req.requestedByUserId === actor.userId || rev?.authorId === actor.userId) {
     // Persist denial audit strictly outside any rolled-back transaction.
     await recordAuditEvent(db, {
       actorId: actor.userId,

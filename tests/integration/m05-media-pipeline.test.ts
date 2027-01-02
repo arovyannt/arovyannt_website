@@ -265,7 +265,7 @@ describe('M05 Batch C — Media optimization, revised caps, dedup & staged presi
       expect(del1.physicalObjectDeleted).toBe(false);
       expect((await storage.headObject(a2.objectKey)).exists).toBe(true);
 
-      // Deleting a2 removes the physical object now that zero logical references remain.
+      // Super Administrator holds maintenance media:delete for unreferenced cross-user assets (0008).
       const del2 = await deleteMediaAssetSafely(db, adm, storage, a2.id);
       expect(del2.physicalObjectDeleted).toBe(true);
       expect((await storage.headObject(a2.objectKey)).exists).toBe(false);
